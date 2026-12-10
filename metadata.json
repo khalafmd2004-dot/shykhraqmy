@@ -1,0 +1,6 @@
+{
+  "name": "الشيخ",
+  "description": "الديوان العشائري الرقمي لإدارة الأفخاذ والعوائل والأفراد والديات والمساهمات المالية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

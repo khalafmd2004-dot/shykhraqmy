@@ -1,0 +1,261 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.ui.components.ConfirmSensitiveDialog
+import com.example.ui.components.DiwanCard
+import com.example.ui.components.MinimalPill
+import com.example.ui.theme.GoldDeepText
+import com.example.ui.theme.GoldSoftBg
+import com.example.ui.theme.StatusUnpaidText
+import com.example.viewmodel.DiwanWorkspaceData
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MoreScreen(
+  data: DiwanWorkspaceData,
+  onBack: () -> Unit,
+  onOpenDirectory: () -> Unit,
+  onOpenReports: () -> Unit,
+  onOpenAuditLogs: () -> Unit,
+  onOpenTeamManagement: () -> Unit,
+  onOpenSettingsBackup: () -> Unit,
+  onSignOut: () -> Unit,
+) {
+  val profile = data.profile
+  var showSignOutConfirm by remember { mutableStateOf(false) }
+
+  Scaffold(
+    containerColor = MaterialTheme.colorScheme.background,
+    topBar = {
+      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+        TopAppBar(
+          title = { Text("الإدارة والحساب", fontWeight = FontWeight.Bold) },
+          navigationIcon = {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("more_back")) {
+              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
+            }
+          },
+          colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+          ),
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      }
+    },
+  ) { innerPadding ->
+    LazyColumn(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(MaterialTheme.colorScheme.background)
+        .padding(innerPadding),
+      contentPadding = PaddingValues(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      item {
+        DiwanCard {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = profile?.displayName?.ifBlank { profile.email } ?: "الإدارة",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = profile?.email ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            MinimalPill(
+              text = profile?.roleEnum?.arabicLabel ?: "",
+              containerColor = if (profile?.isSheikhRole == true) GoldSoftBg else MaterialTheme.colorScheme.primaryContainer,
+              contentColor = if (profile?.isSheikhRole == true) GoldDeepText else MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+      }
+
+      item {
+        MoreActionTile(
+          icon = Icons.Outlined.Contacts,
+          title = "دليل أرقام التواصل",
+          subtitle = "الوصول السريع لهواتف أفراد العشيرة والاتصال والنسخ",
+          testTag = "more_directory_tile",
+          onClick = onOpenDirectory,
+        )
+      }
+
+      if (profile?.effectiveCanViewReports == true) {
+        item {
+          MoreActionTile(
+            icon = Icons.Outlined.Assessment,
+            title = "مركز التقارير والكشوفات",
+            subtitle = "كشوفات الأفراد والديات، التصفية، التصدير PDF وExcel، والطباعة",
+            testTag = "more_reports_tile",
+            onClick = onOpenReports,
+          )
+        }
+      }
+
+      item {
+        MoreActionTile(
+          icon = Icons.Outlined.History,
+          title = "سجل العمليات والتدقيق",
+          subtitle = "متابعة جميع التعديلات والمدفوعات وعكس العمليات",
+          testTag = "more_audit_tile",
+          onClick = onOpenAuditLogs,
+        )
+      }
+
+      if (profile?.isSheikhRole == true) {
+        item {
+          MoreActionTile(
+            icon = Icons.Outlined.AdminPanelSettings,
+            title = "فريق الإدارة والصلاحيات",
+            subtitle = "دعوة موظفي الإدارة وتخصيص صلاحياتهم",
+            testTag = "more_team_tile",
+            onClick = onOpenTeamManagement,
+          )
+        }
+      }
+
+      item {
+        MoreActionTile(
+          icon = Icons.Outlined.Settings,
+          title = "الإعدادات والنسخ الاحتياطي",
+          subtitle = "سن البلوغ، الخصوصية، التصدير والاستعادة اليدوية، والبيانات التجريبية",
+          testTag = "more_settings_tile",
+          onClick = onOpenSettingsBackup,
+        )
+      }
+
+      item {
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(
+          onClick = { showSignOutConfirm = true },
+          shape = RoundedCornerShape(10.dp),
+          colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUnpaidText),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("more_sign_out_button"),
+        ) {
+          Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text("تسجيل الخروج من الحساب")
+        }
+      }
+    }
+  }
+
+  if (showSignOutConfirm) {
+    ConfirmSensitiveDialog(
+      title = "تسجيل الخروج",
+      message = "هل تريد تسجيل الخروج من تطبيق الشيخ؟",
+      confirmLabel = "خروج",
+      isDestructive = true,
+      onConfirm = onSignOut,
+      onDismiss = { showSignOutConfirm = false },
+    )
+  }
+}
+
+@Composable
+private fun MoreActionTile(
+  icon: ImageVector,
+  title: String,
+  subtitle: String,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  DiwanCard(onClick = onClick, contentPadding = 14.dp, modifier = Modifier.testTag(testTag)) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Row(
+        modifier = Modifier.weight(1f),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          modifier = Modifier.size(40.dp),
+        ) {
+          Icon(
+            imageVector = icon,
+            contentDescription = title,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(9.dp),
+          )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+          Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+          Text(
+            subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+      Icon(
+        Icons.AutoMirrored.Outlined.ArrowForward,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "Tribe": {
+      "title": "Tribe",
+      "description": "Root clan (Diwan) workspace metadata and authorized staff UIDs",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "description", "ownerUid", "staffUids", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Configurable clan administrative rules such as adult age threshold and retention policy",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "adultAgeThreshold": { "type": "integer" },
+        "currencyCode": { "type": "string" },
+        "privacyPolicyText": { "type": "string" },
+        "retentionPolicyDays": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "ownerUid", "staffUids", "adultAgeThreshold", "currencyCode", "privacyPolicyText", "retentionPolicyDays", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authorized Sheikh or Admin Staff profile with granular permissions",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "tribeId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["SHEIKH", "ADMIN_STAFF"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "canManageMembers": { "type": "boolean" },
+        "canManageCases": { "type": "boolean" },
+        "canRecordPayments": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "ownerUid", "tribeId", "email", "displayName", "role", "status", "canManageMembers", "canManageCases", "canRecordPayments", "canViewReports", "createdAt", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Invite-only authorization record created by the Sheikh for administrative staff",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "tribeId": { "type": "string" },
+        "email": { "type": "string" },
+        "staffName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN_STAFF"] },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"] },
+        "canManageMembers": { "type": "boolean" },
+        "canManageCases": { "type": "boolean" },
+        "canRecordPayments": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "acceptedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "tribeId", "email", "staffName", "role", "status", "canManageMembers", "canManageCases", "canRecordPayments", "canViewReports", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Clan branch (Fakhdh) containing multiple families",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "name": { "type": "string" },
+        "notes": { "type": "string" },
+        "demoData": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "ownerUid", "staffUids", "name", "demoData", "archived", "createdAt", "updatedAt"]
+    },
+    "Family": {
+      "title": "Family",
+      "description": "Family unit strictly linked to a parent branch",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "name": { "type": "string" },
+        "headPhone": { "type": "string" },
+        "notes": { "type": "string" },
+        "demoData": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "branchId", "ownerUid", "staffUids", "name", "demoData", "archived", "createdAt", "updatedAt"]
+    },
+    "Member": {
+      "title": "Member",
+      "description": "Clan member strictly linked to a family and branch",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "familyId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "membershipNumber": { "type": "string" },
+        "fullName": { "type": "string" },
+        "fatherName": { "type": "string" },
+        "grandFatherName": { "type": "string" },
+        "birthDateMillis": { "type": "integer" },
+        "primaryPhone": { "type": "string" },
+        "secondaryPhone": { "type": "string" },
+        "notes": { "type": "string" },
+        "consentRecorded": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ARCHIVED"] },
+        "demoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "branchId", "familyId", "ownerUid", "staffUids", "membershipNumber", "fullName", "fatherName", "grandFatherName", "birthDateMillis", "primaryPhone", "consentRecorded", "status", "demoData", "createdAt", "updatedAt"]
+    },
+    "DiyahCase": {
+      "title": "DiyahCase",
+      "description": "Diyah case with target amount, assigned shares sum, and collected totals",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "referenceNumber": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "targetAmount": { "type": "integer" },
+        "totalSharesAmount": { "type": "integer" },
+        "totalCollectedAmount": { "type": "integer" },
+        "includedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["OPEN", "COMPLETED", "CLOSED"] },
+        "demoData": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "ownerUid", "staffUids", "referenceNumber", "title", "targetAmount", "totalSharesAmount", "totalCollectedAmount", "includedCount", "status", "demoData", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CaseMember": {
+      "title": "CaseMember",
+      "description": "Individual share assignment and payment rollup for a member in a Diyah case",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "caseId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "familyId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "memberName": { "type": "string" },
+        "branchName": { "type": "string" },
+        "familyName": { "type": "string" },
+        "shareAmount": { "type": "integer" },
+        "paidAmount": { "type": "integer" },
+        "remainingAmount": { "type": "integer" },
+        "paymentStatus": { "type": "string", "enum": ["UNPAID", "PARTIAL", "COMPLETED", "EXEMPTED"] },
+        "exemptionReason": { "type": "string" },
+        "demoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "caseId", "memberId", "branchId", "familyId", "ownerUid", "staffUids", "memberName", "branchName", "familyName", "shareAmount", "paidAmount", "remainingAmount", "paymentStatus", "demoData", "createdAt", "updatedAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Immutable financial ledger entry (payment or documented reversal)",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "caseId": { "type": "string" },
+        "caseMemberId": { "type": "string" },
+        "memberId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "memberName": { "type": "string" },
+        "caseTitle": { "type": "string" },
+        "amount": { "type": "integer" },
+        "paymentType": { "type": "string", "enum": ["PAYMENT", "REVERSAL"] },
+        "reversedPaymentId": { "type": "string" },
+        "paymentDateMillis": { "type": "integer" },
+        "receiverName": { "type": "string" },
+        "receiptNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "recordedByName": { "type": "string" },
+        "demoData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "caseId", "caseMemberId", "memberId", "ownerUid", "staffUids", "memberName", "caseTitle", "amount", "paymentType", "paymentDateMillis", "receiverName", "recordedByUid", "recordedByName", "demoData", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable operational audit trail entry",
+      "type": "object",
+      "properties": {
+        "tribeId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "staffUids": { "type": "array" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actionType": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "summary": { "type": "string" },
+        "oldValue": { "type": "string" },
+        "newValue": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tribeId", "ownerUid", "staffUids", "actorUid", "actorName", "actionType", "entityType", "entityId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/tribes/{tribeId}": { "schema": { "$ref": "#/entities/Tribe" }, "description": "Clan workspace metadata" },
+    "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Configurable clan settings" },
+    "/users_profiles/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Authorized user roles and permissions" },
+    "/invites/{inviteId}": { "schema": { "$ref": "#/entities/Invite" }, "description": "Staff invitations" },
+    "/branches/{branchId}": { "schema": { "$ref": "#/entities/Branch" }, "description": "Clan branches" },
+    "/families/{familyId}": { "schema": { "$ref": "#/entities/Family" }, "description": "Clan families" },
+    "/members/{memberId}": { "schema": { "$ref": "#/entities/Member" }, "description": "Clan members" },
+    "/cases/{caseId}": { "schema": { "$ref": "#/entities/DiyahCase" }, "description": "Diyah cases" },
+    "/case_members/{caseMemberId}": { "schema": { "$ref": "#/entities/CaseMember" }, "description": "Case member shares" },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Immutable payment ledger" },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit log" }
+  }
+}

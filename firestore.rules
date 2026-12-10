@@ -1,0 +1,658 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 0. Global Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function hasVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function normalizedEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function emailInviteId() {
+      return normalizedEmail().replace('[^a-z0-9_\\-]', '_');
+    }
+
+    function isBootstrappedSheikh() {
+      return hasVerifiedEmail() && normalizedEmail() == 'khalafkdp@gmail.com';
+    }
+
+    function isOneTimeTransferFromOldOwner(data) {
+      return isBootstrappedSheikh() && data.ownerUid != request.auth.uid;
+    }
+
+    function profileExists(uid) {
+      return exists(/databases/$(database)/documents/users_profiles/$(uid));
+    }
+
+    function userProfile(uid) {
+      return get(/databases/$(database)/documents/users_profiles/$(uid)).data;
+    }
+
+    function isActiveUser() {
+      return isSignedIn() &&
+        profileExists(request.auth.uid) &&
+        userProfile(request.auth.uid).status == 'ACTIVE';
+    }
+
+    function isSheikh() {
+      return isBootstrappedSheikh() ||
+        (isActiveUser() && userProfile(request.auth.uid).role == 'SHEIKH');
+    }
+
+    function canManageMembers() {
+      return isSheikh() || (isActiveUser() && userProfile(request.auth.uid).canManageMembers == true);
+    }
+
+    function canManageCases() {
+      return isSheikh() || (isActiveUser() && userProfile(request.auth.uid).canManageCases == true);
+    }
+
+    function canRecordPayments() {
+      return isSheikh() || (isActiveUser() && userProfile(request.auth.uid).canRecordPayments == true);
+    }
+
+    function isValidStaffUids(arr, ownerUid) {
+      return arr is list &&
+        arr.size() >= 1 &&
+        arr.size() <= 50 &&
+        ownerUid in arr &&
+        arr[0] is string;
+    }
+
+    function isAuthorizedOnDoc(data) {
+      return isSignedIn() && request.auth.uid in data.staffUids;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidTribe(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.description is string && data.description.size() <= 500 &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAppSettings(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.adultAgeThreshold is int && data.adultAgeThreshold >= 10 && data.adultAgeThreshold <= 30 &&
+        data.currencyCode is string && data.currencyCode == 'IQD' &&
+        data.privacyPolicyText is string && data.privacyPolicyText.size() <= 2000 &&
+        data.retentionPolicyDays is int && data.retentionPolicyDays >= 30 && data.retentionPolicyDays <= 3650 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return isValidId(data.uid) &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.tribeId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['SHEIKH', 'ADMIN_STAFF'] &&
+        data.status in ['ACTIVE', 'SUSPENDED'] &&
+        data.canManageMembers is bool &&
+        data.canManageCases is bool &&
+        data.canRecordPayments is bool &&
+        data.canViewReports is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvite(data) {
+      return isValidId(data.ownerUid) &&
+        isValidId(data.tribeId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+        data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 100 &&
+        data.role == 'ADMIN_STAFF' &&
+        data.status in ['PENDING', 'ACCEPTED', 'REVOKED'] &&
+        data.canManageMembers is bool &&
+        data.canManageCases is bool &&
+        data.canRecordPayments is bool &&
+        data.canViewReports is bool &&
+        (!('acceptedByUid' in data) || isValidId(data.acceptedByUid)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBranch(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.demoData is bool &&
+        data.archived is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFamily(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.branchId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('headPhone' in data) || (data.headPhone is string && data.headPhone.size() <= 30)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.demoData is bool &&
+        data.archived is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMember(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.branchId) &&
+        isValidId(data.familyId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.membershipNumber is string && data.membershipNumber.size() >= 1 && data.membershipNumber.size() <= 40 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.fatherName is string && data.fatherName.size() >= 1 && data.fatherName.size() <= 80 &&
+        data.grandFatherName is string && data.grandFatherName.size() >= 1 && data.grandFatherName.size() <= 80 &&
+        data.birthDateMillis is int &&
+        data.primaryPhone is string && data.primaryPhone.size() >= 5 && data.primaryPhone.size() <= 30 &&
+        (!('secondaryPhone' in data) || (data.secondaryPhone is string && data.secondaryPhone.size() <= 30)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+        data.consentRecorded is bool &&
+        data.status in ['ACTIVE', 'ARCHIVED'] &&
+        data.demoData is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCase(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.referenceNumber is string && data.referenceNumber.size() >= 1 && data.referenceNumber.size() <= 40 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        data.targetAmount is int && data.targetAmount > 0 &&
+        data.totalSharesAmount is int && data.totalSharesAmount >= 0 &&
+        data.totalCollectedAmount is int && data.totalCollectedAmount >= 0 &&
+        data.includedCount is int && data.includedCount >= 0 &&
+        data.status in ['OPEN', 'COMPLETED', 'CLOSED'] &&
+        data.demoData is bool &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCaseMember(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.caseId) &&
+        isValidId(data.memberId) &&
+        isValidId(data.branchId) &&
+        isValidId(data.familyId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 160 &&
+        data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120 &&
+        data.familyName is string && data.familyName.size() >= 1 && data.familyName.size() <= 120 &&
+        data.shareAmount is int && data.shareAmount >= 0 &&
+        data.paidAmount is int && data.paidAmount >= 0 && data.paidAmount <= data.shareAmount &&
+        data.remainingAmount is int && data.remainingAmount >= 0 &&
+        data.remainingAmount == (data.paymentStatus == 'EXEMPTED' ? 0 : (data.shareAmount - data.paidAmount)) &&
+        data.paymentStatus in ['UNPAID', 'PARTIAL', 'COMPLETED', 'EXEMPTED'] &&
+        (!('exemptionReason' in data) || (data.exemptionReason is string && data.exemptionReason.size() <= 500)) &&
+        data.demoData is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPayment(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.caseId) &&
+        isValidId(data.caseMemberId) &&
+        isValidId(data.memberId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 160 &&
+        data.caseTitle is string && data.caseTitle.size() >= 1 && data.caseTitle.size() <= 160 &&
+        data.amount is int &&
+        data.paymentType in ['PAYMENT', 'REVERSAL'] &&
+        ((data.paymentType == 'PAYMENT' && data.amount > 0) || (data.paymentType == 'REVERSAL' && data.amount < 0)) &&
+        (!('reversedPaymentId' in data) || isValidId(data.reversedPaymentId)) &&
+        data.paymentDateMillis is int &&
+        data.receiverName is string && data.receiverName.size() >= 1 && data.receiverName.size() <= 120 &&
+        (!('receiptNumber' in data) || (data.receiptNumber is string && data.receiptNumber.size() <= 60)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        isValidId(data.recordedByUid) &&
+        data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120 &&
+        data.demoData is bool &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAuditLog(data) {
+      return isValidId(data.tribeId) &&
+        isValidId(data.ownerUid) &&
+        isValidStaffUids(data.staffUids, data.ownerUid) &&
+        isValidId(data.actorUid) &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120 &&
+        data.actionType is string && data.actionType.size() >= 1 && data.actionType.size() <= 60 &&
+        data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 40 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300 &&
+        (!('oldValue' in data) || (data.oldValue is string && data.oldValue.size() <= 1000)) &&
+        (!('newValue' in data) || (data.newValue is string && data.newValue.size() <= 1000)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- Collection Rules ---
+
+    match /tribes/{tribeId} {
+      allow get: if isValidId(tribeId) && (
+        (resource == null && isBootstrappedSheikh()) ||
+        (resource != null && ((isAuthorizedOnDoc(existing()) && isActiveUser()) || isBootstrappedSheikh()))
+      );
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(tribeId) && tribeId == 'diwan_main' &&
+        !exists(/databases/$(database)/documents/tribes/diwan_main) &&
+        isValidTribe(incoming()) &&
+        isBootstrappedSheikh() && incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll(['name', 'description', 'ownerUid', 'staffUids', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'description', 'ownerUid', 'staffUids', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(tribeId) && isValidTribe(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isSheikh() && existing().ownerUid == request.auth.uid &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'staffUids', 'updatedAt'])) ||
+          (hasVerifiedEmail() &&
+           incoming().ownerUid == existing().ownerUid &&
+           exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'ACCEPTED' &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.acceptedByUid == request.auth.uid &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == tribeId &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['staffUids', 'updatedAt']) &&
+           incoming().staffUids.toSet().difference(existing().staffUids.toSet()) == [request.auth.uid].toSet()) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /app_settings/{settingId} {
+      allow get: if isValidId(settingId) && (
+        (resource == null && isBootstrappedSheikh()) ||
+        (resource != null && ((isAuthorizedOnDoc(existing()) && isActiveUser()) || isBootstrappedSheikh()))
+      );
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'diwan_main' &&
+        isValidAppSettings(incoming()) &&
+        isBootstrappedSheikh() && incoming().ownerUid == request.auth.uid &&
+        incoming().keys().hasAll(['tribeId', 'ownerUid', 'staffUids', 'adultAgeThreshold', 'currencyCode', 'privacyPolicyText', 'retentionPolicyDays', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'ownerUid', 'staffUids', 'adultAgeThreshold', 'currencyCode', 'privacyPolicyText', 'retentionPolicyDays', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(settingId) && isValidAppSettings(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isSheikh() && existing().ownerUid == request.auth.uid &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['adultAgeThreshold', 'privacyPolicyText', 'retentionPolicyDays', 'staffUids', 'updatedAt'])) ||
+          (hasVerifiedEmail() &&
+           incoming().ownerUid == existing().ownerUid &&
+           exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'ACCEPTED' &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.acceptedByUid == request.auth.uid &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == existing().tribeId &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['staffUids', 'updatedAt']) &&
+           incoming().staffUids.toSet().difference(existing().staffUids.toSet()) == [request.auth.uid].toSet()) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    match /users_profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        (isSheikh() && existing().ownerUid == request.auth.uid) ||
+        isOneTimeTransferFromOldOwner(existing())
+      );
+      allow list: if (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        isOneTimeTransferFromOldOwner(existing());
+
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
+        incoming().uid == request.auth.uid &&
+        isValidUserProfile(incoming()) &&
+        incoming().keys().hasAll(['uid', 'ownerUid', 'tribeId', 'email', 'displayName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'ownerUid', 'tribeId', 'email', 'displayName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'createdAt', 'updatedAt']) &&
+        (
+          (isBootstrappedSheikh() && incoming().role == 'SHEIKH' && incoming().status == 'ACTIVE' &&
+           incoming().ownerUid == request.auth.uid &&
+           incoming().canManageMembers == true && incoming().canManageCases == true &&
+           incoming().canRecordPayments == true && incoming().canViewReports == true) ||
+          (hasVerifiedEmail() &&
+           incoming().role == 'ADMIN_STAFF' && incoming().status == 'ACTIVE' &&
+           incoming().email == normalizedEmail() &&
+           exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'PENDING' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.email == normalizedEmail() &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.ownerUid == incoming().ownerUid &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == incoming().tribeId &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canManageMembers == incoming().canManageMembers &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canManageCases == incoming().canManageCases &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canRecordPayments == incoming().canRecordPayments &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canViewReports == incoming().canViewReports)
+        );
+
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isSheikh() && existing().ownerUid == request.auth.uid &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().role == existing().role &&
+           incoming().email == existing().email &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+          (request.auth.uid == userId &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().role == existing().role &&
+           incoming().status == existing().status &&
+           incoming().email == existing().email &&
+           incoming().canManageMembers == existing().canManageMembers &&
+           incoming().canManageCases == existing().canManageCases &&
+           incoming().canRecordPayments == existing().canRecordPayments &&
+           incoming().canViewReports == existing().canViewReports &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isBootstrappedSheikh() && request.auth.uid == userId &&
+           incoming().email == normalizedEmail() &&
+           incoming().ownerUid == request.auth.uid &&
+           incoming().role == 'SHEIKH' &&
+           incoming().status == 'ACTIVE' &&
+           incoming().canManageMembers == true &&
+           incoming().canManageCases == true &&
+           incoming().canRecordPayments == true &&
+           incoming().canViewReports == true &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'displayName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           incoming().email == existing().email &&
+           (
+             (existing().role == 'SHEIKH' &&
+              incoming().role == 'ADMIN_STAFF' &&
+              incoming().status == 'SUSPENDED' &&
+              incoming().canManageMembers == false &&
+              incoming().canManageCases == false &&
+              incoming().canRecordPayments == false &&
+              incoming().canViewReports == false &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+             (existing().role == 'ADMIN_STAFF' &&
+              incoming().role == existing().role &&
+              incoming().status == existing().status &&
+              incoming().canManageMembers == existing().canManageMembers &&
+              incoming().canManageCases == existing().canManageCases &&
+              incoming().canRecordPayments == existing().canRecordPayments &&
+              incoming().canViewReports == existing().canViewReports &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt']))
+           ))
+        );
+
+      allow delete: if isSheikh() && isValidId(userId) && existing().ownerUid == request.auth.uid && userId != request.auth.uid;
+    }
+
+    match /invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        (resource == null && (isSheikh() || hasVerifiedEmail())) ||
+        (resource != null && (
+          (isSheikh() && existing().ownerUid == request.auth.uid) ||
+          (hasVerifiedEmail() && existing().email == normalizedEmail()) ||
+          isOneTimeTransferFromOldOwner(existing())
+        ))
+      );
+      allow list: if isSignedIn() && (
+        existing().ownerUid == request.auth.uid ||
+        (hasVerifiedEmail() && existing().email == normalizedEmail()) ||
+        isOneTimeTransferFromOldOwner(existing())
+      );
+
+      allow create: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) &&
+        isSheikh() && incoming().ownerUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().keys().hasAll(['ownerUid', 'tribeId', 'email', 'staffName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'tribeId', 'email', 'staffName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'acceptedByUid', 'createdAt', 'updatedAt']);
+
+      allow update: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isSheikh() && existing().ownerUid == request.auth.uid &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['staffName', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+          (hasVerifiedEmail() && existing().email == normalizedEmail() && existing().status == 'PENDING' &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().status == 'ACCEPTED' && incoming().acceptedByUid == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt'])) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt']))
+        );
+
+      allow delete: if isSheikh() && isValidId(inviteId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(branchId) && isValidBranch(incoming()) &&
+        canManageMembers() && isAuthorizedOnDoc(incoming()) &&
+        incoming().keys().hasAll(['tribeId', 'ownerUid', 'staffUids', 'name', 'demoData', 'archived', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'ownerUid', 'staffUids', 'name', 'notes', 'demoData', 'archived', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(branchId) && isValidBranch(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAuthorizedOnDoc(existing()) && incoming().ownerUid == existing().ownerUid && (
+            (isSheikh() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'notes', 'archived', 'staffUids', 'updatedAt'])) ||
+            (canManageMembers() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'notes', 'archived', 'updatedAt']))
+          )) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if isSheikh() && isValidId(branchId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /families/{familyId} {
+      allow get: if isValidId(familyId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(familyId) && isValidFamily(incoming()) &&
+        canManageMembers() && isAuthorizedOnDoc(incoming()) &&
+        existsAfter(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        incoming().keys().hasAll(['tribeId', 'branchId', 'ownerUid', 'staffUids', 'name', 'demoData', 'archived', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'branchId', 'ownerUid', 'staffUids', 'name', 'headPhone', 'notes', 'demoData', 'archived', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(familyId) && isValidFamily(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().createdAt == existing().createdAt &&
+        existsAfter(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        (
+          (isAuthorizedOnDoc(existing()) && incoming().ownerUid == existing().ownerUid && (
+            (isSheikh() && incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'name', 'headPhone', 'notes', 'archived', 'staffUids', 'updatedAt'])) ||
+            (canManageMembers() && incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'name', 'headPhone', 'notes', 'archived', 'updatedAt']))
+          )) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if isSheikh() && isValidId(familyId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(memberId) && isValidMember(incoming()) &&
+        canManageMembers() && isAuthorizedOnDoc(incoming()) &&
+        existsAfter(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        existsAfter(/databases/$(database)/documents/families/$(incoming().familyId)) &&
+        incoming().keys().hasAll(['tribeId', 'branchId', 'familyId', 'ownerUid', 'staffUids', 'membershipNumber', 'fullName', 'fatherName', 'grandFatherName', 'birthDateMillis', 'primaryPhone', 'consentRecorded', 'status', 'demoData', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'branchId', 'familyId', 'ownerUid', 'staffUids', 'membershipNumber', 'fullName', 'fatherName', 'grandFatherName', 'birthDateMillis', 'primaryPhone', 'secondaryPhone', 'notes', 'consentRecorded', 'status', 'demoData', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(memberId) && isValidMember(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().membershipNumber == existing().membershipNumber &&
+        incoming().createdAt == existing().createdAt &&
+        existsAfter(/databases/$(database)/documents/branches/$(incoming().branchId)) &&
+        existsAfter(/databases/$(database)/documents/families/$(incoming().familyId)) &&
+        (
+          (isAuthorizedOnDoc(existing()) && incoming().ownerUid == existing().ownerUid && (
+            (isSheikh() && incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'familyId', 'fullName', 'fatherName', 'grandFatherName', 'birthDateMillis', 'primaryPhone', 'secondaryPhone', 'notes', 'consentRecorded', 'status', 'staffUids', 'updatedAt'])) ||
+            (canManageMembers() && incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'familyId', 'fullName', 'fatherName', 'grandFatherName', 'birthDateMillis', 'primaryPhone', 'secondaryPhone', 'notes', 'consentRecorded', 'status', 'updatedAt']))
+          )) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if isSheikh() && isValidId(memberId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /cases/{caseId} {
+      allow get: if isValidId(caseId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(caseId) && isValidCase(incoming()) &&
+        canManageCases() && isAuthorizedOnDoc(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll(['tribeId', 'ownerUid', 'staffUids', 'referenceNumber', 'title', 'targetAmount', 'totalSharesAmount', 'totalCollectedAmount', 'includedCount', 'status', 'demoData', 'createdByUid', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'ownerUid', 'staffUids', 'referenceNumber', 'title', 'description', 'targetAmount', 'totalSharesAmount', 'totalCollectedAmount', 'includedCount', 'status', 'demoData', 'createdByUid', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(caseId) && isValidCase(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().referenceNumber == existing().referenceNumber &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAuthorizedOnDoc(existing()) && incoming().ownerUid == existing().ownerUid && (
+            (isSheikh() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetAmount', 'totalSharesAmount', 'totalCollectedAmount', 'includedCount', 'status', 'staffUids', 'updatedAt'])) ||
+            (existing().status != 'CLOSED' && (
+              (canManageCases() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'targetAmount', 'totalSharesAmount', 'totalCollectedAmount', 'includedCount', 'status', 'updatedAt'])) ||
+              (canRecordPayments() && incoming().diff(existing()).affectedKeys().hasOnly(['totalCollectedAmount', 'status', 'updatedAt']))
+            ))
+          )) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if isSheikh() && isValidId(caseId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /case_members/{caseMemberId} {
+      allow get: if isValidId(caseMemberId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(caseMemberId) && isValidCaseMember(incoming()) &&
+        canManageCases() && isAuthorizedOnDoc(incoming()) &&
+        existsAfter(/databases/$(database)/documents/cases/$(incoming().caseId)) &&
+        existsAfter(/databases/$(database)/documents/members/$(incoming().memberId)) &&
+        incoming().keys().hasAll(['tribeId', 'caseId', 'memberId', 'branchId', 'familyId', 'ownerUid', 'staffUids', 'memberName', 'branchName', 'familyName', 'shareAmount', 'paidAmount', 'remainingAmount', 'paymentStatus', 'demoData', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'caseId', 'memberId', 'branchId', 'familyId', 'ownerUid', 'staffUids', 'memberName', 'branchName', 'familyName', 'shareAmount', 'paidAmount', 'remainingAmount', 'paymentStatus', 'exemptionReason', 'demoData', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(caseMemberId) && isValidCaseMember(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().caseId == existing().caseId &&
+        incoming().memberId == existing().memberId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isAuthorizedOnDoc(existing()) && incoming().ownerUid == existing().ownerUid && (
+            (isSheikh() && incoming().diff(existing()).affectedKeys().hasOnly(['branchId', 'familyId', 'memberName', 'branchName', 'familyName', 'shareAmount', 'paidAmount', 'remainingAmount', 'paymentStatus', 'exemptionReason', 'staffUids', 'updatedAt'])) ||
+            (canManageCases() && incoming().diff(existing()).affectedKeys().hasOnly(['shareAmount', 'remainingAmount', 'paymentStatus', 'exemptionReason', 'updatedAt'])) ||
+            (canRecordPayments() && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'remainingAmount', 'paymentStatus', 'updatedAt']))
+          )) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if isSheikh() && isValidId(caseMemberId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming()) &&
+        canRecordPayments() && isAuthorizedOnDoc(incoming()) &&
+        incoming().recordedByUid == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/cases/$(incoming().caseId)) &&
+        existsAfter(/databases/$(database)/documents/case_members/$(incoming().caseMemberId)) &&
+        incoming().keys().hasAll(['tribeId', 'caseId', 'caseMemberId', 'memberId', 'ownerUid', 'staffUids', 'memberName', 'caseTitle', 'amount', 'paymentType', 'paymentDateMillis', 'receiverName', 'recordedByUid', 'recordedByName', 'demoData', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'caseId', 'caseMemberId', 'memberId', 'ownerUid', 'staffUids', 'memberName', 'caseTitle', 'amount', 'paymentType', 'reversedPaymentId', 'paymentDateMillis', 'receiverName', 'receiptNumber', 'notes', 'recordedByUid', 'recordedByName', 'demoData', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() && isValidId(paymentId) && isValidPayment(incoming()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().caseId == existing().caseId &&
+        incoming().caseMemberId == existing().caseMemberId &&
+        incoming().memberId == existing().memberId &&
+        incoming().amount == existing().amount &&
+        incoming().paymentType == existing().paymentType &&
+        incoming().recordedByUid == existing().recordedByUid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (isSheikh() && existing().ownerUid == request.auth.uid &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['staffUids', 'updatedAt'])) ||
+          (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().ownerUid == request.auth.uid &&
+           request.auth.uid in incoming().staffUids &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids', 'updatedAt']))
+        );
+      allow delete: if isSheikh() && isValidId(paymentId) && existing().ownerUid == request.auth.uid && existing().demoData == true;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAuthorizedOnDoc(existing()) && isActiveUser();
+      allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        isActiveUser() && isAuthorizedOnDoc(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().keys().hasAll(['tribeId', 'ownerUid', 'staffUids', 'actorUid', 'actorName', 'actionType', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+        incoming().keys().hasOnly(['tribeId', 'ownerUid', 'staffUids', 'actorUid', 'actorName', 'actionType', 'entityType', 'entityId', 'summary', 'oldValue', 'newValue', 'createdAt']);
+      allow update: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) &&
+        isOneTimeTransferFromOldOwner(existing()) &&
+        incoming().tribeId == existing().tribeId &&
+        incoming().actorUid == existing().actorUid &&
+        incoming().actorName == existing().actorName &&
+        incoming().actionType == existing().actionType &&
+        incoming().entityType == existing().entityType &&
+        incoming().entityId == existing().entityId &&
+        incoming().summary == existing().summary &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().ownerUid == request.auth.uid &&
+        request.auth.uid in incoming().staffUids &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'staffUids']);
+      allow delete: if false;
+    }
+  }
+}

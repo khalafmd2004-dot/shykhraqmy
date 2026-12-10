@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">الشيخ</string>
+    <string name="app_subtitle">الديوان العشائري الرقمي</string>
+    <string name="sign_in_with_google">تسجيل الدخول بحساب Google</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="nav_dashboard">الرئيسية</string>
+    <string name="nav_branches">الأفخاذ</string>
+    <string name="nav_members">الأفراد</string>
+    <string name="nav_cases">الديات</string>
+    <string name="nav_reports">التقارير</string>
+    <string name="currency_iqd">د.ع</string>
+    <string name="error_generic">حدث خطأ غير متوقع، يرجى المحاولة مجدداً.</string>
+</resources>
