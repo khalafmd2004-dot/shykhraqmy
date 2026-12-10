@@ -25,8 +25,30 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Restore debug keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: sheikh-debug-keystore-v1
+
+      - name: Generate debug keystore if missing
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000
+          fi
+
+          keytool -list -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey | grep SHA1
 
       - name: Build Debug APK
         run: |
