@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,7 +22,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,13 +51,15 @@ import com.example.data.DiwanRepository
 import com.example.model.MemberStatus
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.KeyValueRow
 import com.example.ui.components.MinimalProgressBar
-import com.example.ui.components.MinimalSearchField
+import com.example.ui.components.ParticipantSelectorPanel
 import com.example.ui.theme.StatusPaidBg
 import com.example.ui.theme.StatusPaidText
 import com.example.ui.theme.StatusPartialBg
 import com.example.ui.theme.StatusPartialText
 import com.example.util.ClanFormatters
+import com.example.util.DiyahParticipantSelection
 import com.example.viewmodel.DiwanViewModel
 import com.example.viewmodel.DiwanWorkspaceData
 
@@ -76,29 +76,52 @@ fun CreateCaseScreen(
   var title by remember { mutableStateOf("") }
   var description by remember { mutableStateOf("") }
   var targetAmountText by remember { mutableStateOf("") }
-  var memberSearch by remember { mutableStateOf("") }
-  var filterBranchId by remember { mutableStateOf<String?>(null) }
+  var selection by remember { mutableStateOf(DiyahParticipantSelection()) }
   var uniformAmountText by remember { mutableStateOf("") }
   var showMismatchConfirm by remember { mutableStateOf(false) }
 
-  val selectedShares = remember { mutableStateMapOf<String, String>() }
+  val shareInputs = remember { mutableStateMapOf<String, String>() }
 
   val activeMembers = remember(data.members) {
     data.members.filter { it.status == MemberStatus.ACTIVE.name }.sortedBy { it.fullName }
   }
+  val branchNamesById = remember(data.branches) { data.branches.associate { it.id to it.name } }
+  val familyNamesById = remember(data.families) { data.families.associate { it.id to it.name } }
+
+  val resolvedMembers = remember(activeMembers, selection) {
+    selection.resolveIncludedMembers(activeMembers)
+  }
 
   val targetAmount = targetAmountText.filter { it.isDigit() }.toLongOrNull() ?: 0L
-  val totalSharesAmount = selectedShares.values.sumOf { it.filter { ch -> ch.isDigit() }.toLongOrNull() ?: 0L }
+  val totalSharesAmount = resolvedMembers.sumOf { m ->
+    (shareInputs[m.id] ?: "0").filter { ch -> ch.isDigit() }.toLongOrNull() ?: 0L
+  }
   val sharesMatchTarget = targetAmount > 0L && totalSharesAmount == targetAmount
+
+  BackHandler(enabled = step > 1) {
+    step--
+  }
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
-          title = { Text("إنشاء قضية دية جديدة ($step/3)", fontWeight = FontWeight.Bold) },
+          title = {
+            Text(
+              text = when (step) {
+                1 -> "إنشاء دية — البيانات (1/3)"
+                2 -> "تحديد المشمولين (2/3)"
+                else -> "توزيع الحصص والاعتماد (3/3)"
+              },
+              fontWeight = FontWeight.Bold,
+            )
+          },
           navigationIcon = {
-            IconButton(onClick = { if (step > 1) step-- else onBack() }) {
+            IconButton(
+              onClick = { if (step > 1) step-- else onBack() },
+              modifier = Modifier.testTag("create_case_back"),
+            ) {
               Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
             }
           },
@@ -132,7 +155,17 @@ fun CreateCaseScreen(
           ) {
             item {
               DiwanCard {
-                Text("الخطوة 1: بيانات القضية الأساسية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                  "بيانات الدية الأساسية",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                  "أدخل اسم الدية والمبلغ المستهدف، ثم ستنتقل إلى مرحلة تحديد المشمولين ومراجعتهم قبل الاعتماد.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                   value = title,
@@ -173,140 +206,22 @@ fun CreateCaseScreen(
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.fillMaxWidth().height(50.dp).testTag("case_step1_next"),
             ) {
-              Text("التالي: اختيار الأفراد المشمولين")
+              Text("التالي: تحديد المشمولين")
             }
           }
         }
 
         2 -> {
-          val normQ = ClanFormatters.normalizeArabic(memberSearch)
-          val filtered = remember(activeMembers, filterBranchId, normQ, memberSearch) {
-            activeMembers.filter { m ->
-              (filterBranchId == null || m.branchId == filterBranchId) &&
-                (normQ.isBlank() ||
-                  ClanFormatters.normalizeArabic(m.fullLineageName).contains(normQ) ||
-                  m.membershipNumber.lowercase().contains(memberSearch.trim().lowercase()))
-            }
-          }
-
-          Column(modifier = Modifier.weight(1f)) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(16.dp),
-            ) {
-              Text(
-                "الخطوة 2: اختيار المشمولين (${selectedShares.size} محدد)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
-              Spacer(Modifier.height(4.dp))
-              Text(
-                "حدد الأفراد يدوياً أو أضف فخذاً أو عائلة كاملة ثم راجع القائمة قبل الاعتماد.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-              Spacer(Modifier.height(10.dp))
-              MinimalSearchField(
-                value = memberSearch,
-                onValueChange = { memberSearch = it },
-                placeholder = "ابحث بالاسم أو رقم العضوية...",
-              )
-              Spacer(Modifier.height(8.dp))
-              Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                MinimalFilterChip(
-                  selected = filterBranchId == null,
-                  onClick = { filterBranchId = null },
-                  label = "كل الأفخاذ",
-                )
-                data.branches.forEach { br ->
-                  MinimalFilterChip(
-                    selected = filterBranchId == br.id,
-                    onClick = { filterBranchId = if (filterBranchId == br.id) null else br.id },
-                    label = br.name,
-                  )
-                }
-              }
-              Spacer(Modifier.height(8.dp))
-              Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                if (filterBranchId != null) {
-                  OutlinedButton(
-                    onClick = {
-                      activeMembers.filter { it.branchId == filterBranchId }.forEach { m ->
-                        if (!selectedShares.containsKey(m.id)) selectedShares[m.id] = "0"
-                      }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("تحديد جميع أفراد هذا الفخذ")
-                  }
-                  data.families.filter { it.branchId == filterBranchId }.forEach { fam ->
-                    OutlinedButton(
-                      onClick = {
-                        activeMembers.filter { it.familyId == fam.id }.forEach { m ->
-                          if (!selectedShares.containsKey(m.id)) selectedShares[m.id] = "0"
-                        }
-                      },
-                      shape = RoundedCornerShape(10.dp),
-                    ) {
-                      Text("+ ${fam.name}")
-                    }
-                  }
-                }
-                if (selectedShares.isNotEmpty()) {
-                  OutlinedButton(
-                    onClick = { selectedShares.clear() },
-                    shape = RoundedCornerShape(10.dp),
-                  ) {
-                    Text("إلغاء تحديد الكل")
-                  }
-                }
-              }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            LazyColumn(
-              modifier = Modifier.weight(1f),
-              contentPadding = PaddingValues(16.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              items(filtered, key = { it.id }) { m ->
-                val checked = selectedShares.containsKey(m.id)
-                val br = data.branchesById[m.branchId]?.name ?: ""
-                val fam = data.familiesById[m.familyId]?.name ?: ""
-                DiwanCard(
-                  onClick = {
-                    if (checked) selectedShares.remove(m.id) else selectedShares[m.id] = "0"
-                  },
-                  contentPadding = 12.dp,
-                ) {
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Checkbox(
-                      checked = checked,
-                      onCheckedChange = { isChecked ->
-                        if (isChecked) selectedShares[m.id] = "0" else selectedShares.remove(m.id)
-                      },
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                      Text(m.fullLineageName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                      Text("$br • $fam • ${m.membershipNumber}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                  }
-                }
-              }
-            }
-          }
+          ParticipantSelectorPanel(
+            eligibleMembers = activeMembers,
+            branches = data.branches,
+            families = data.families,
+            branchesById = data.branchesById,
+            familiesById = data.familiesById,
+            selection = selection,
+            onSelectionChange = { selection = it },
+            modifier = Modifier.weight(1f),
+          )
 
           Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -317,21 +232,28 @@ fun CreateCaseScreen(
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.weight(1f).height(50.dp),
             ) {
-              Text("السابق")
+              Text("رجوع")
             }
             Button(
-              onClick = { step = 3 },
-              enabled = selectedShares.isNotEmpty(),
+              onClick = {
+                resolvedMembers.forEach { m ->
+                  if (!shareInputs.containsKey(m.id)) shareInputs[m.id] = "0"
+                }
+                step = 3
+              },
+              enabled = resolvedMembers.isNotEmpty(),
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.weight(2f).height(50.dp).testTag("case_step2_next"),
             ) {
-              Text("التالي: تحديد الحصص (${selectedShares.size})")
+              Text("التالي: الحصص (${resolvedMembers.size})")
             }
           }
         }
 
         3 -> {
-          val selectedMemberList = activeMembers.filter { selectedShares.containsKey(it.id) }
+          val selectionSummaryText = remember(selection, branchNamesById, familyNamesById) {
+            selection.activeMethodsSummary(branchNamesById, familyNamesById)
+          }
 
           Column(modifier = Modifier.weight(1f)) {
             Column(
@@ -340,12 +262,6 @@ fun CreateCaseScreen(
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(16.dp),
             ) {
-              Text(
-                "الخطوة 3: تحديد حصة كل فرد ومراجعة الإجمالي",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-              )
-              Spacer(Modifier.height(10.dp))
               Row(
                 modifier = Modifier
                   .fillMaxWidth()
@@ -371,9 +287,9 @@ fun CreateCaseScreen(
                     val diff = targetAmount - totalSharesAmount
                     Text(
                       text = if (diff > 0) {
-                        "تنبيه: مجموع الحصص أقل من المبلغ المستهدف بمقدار ${ClanFormatters.formatIqd(diff)}."
+                        "تنبيه: مجموع الحصص أقل من المستهدف بمقدار ${ClanFormatters.formatIqd(diff)}."
                       } else {
-                        "تنبيه: مجموع الحصص يتجاوز المبلغ المستهدف بمقدار ${ClanFormatters.formatIqd(-diff)}."
+                        "تنبيه: مجموع الحصص يتجاوز المستهدف بمقدار ${ClanFormatters.formatIqd(-diff)}."
                       },
                       style = MaterialTheme.typography.bodySmall,
                       color = StatusPartialText,
@@ -391,21 +307,33 @@ fun CreateCaseScreen(
                 OutlinedTextField(
                   value = uniformAmountText,
                   onValueChange = { uniformAmountText = it.filter { ch -> ch.isDigit() } },
-                  label = { Text("تعيين حصة موحدة (اختياري)") },
+                  label = { Text("حصة موحدة (د.ع)") },
                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                   singleLine = true,
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.weight(1f).testTag("uniform_share_input"),
                 )
                 OutlinedButton(
                   onClick = {
                     val amt = uniformAmountText.toLongOrNull() ?: 0L
-                    selectedShares.keys.toList().forEach { id ->
-                      selectedShares[id] = amt.toString()
-                    }
+                    resolvedMembers.forEach { m -> shareInputs[m.id] = amt.toString() }
                   },
                   shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.testTag("apply_uniform_share_button"),
                 ) {
                   Text("تطبيق")
+                }
+                if (resolvedMembers.isNotEmpty() && targetAmount > 0L) {
+                  OutlinedButton(
+                    onClick = {
+                      val each = targetAmount / resolvedMembers.size
+                      uniformAmountText = each.toString()
+                      resolvedMembers.forEach { m -> shareInputs[m.id] = each.toString() }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("split_equal_share_button"),
+                  ) {
+                    Text("توزيع متساوٍ")
+                  }
                 }
               }
             }
@@ -416,10 +344,17 @@ fun CreateCaseScreen(
               contentPadding = PaddingValues(16.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              items(selectedMemberList, key = { it.id }) { m ->
-                val br = data.branchesById[m.branchId]?.name ?: ""
-                val fam = data.familiesById[m.familyId]?.name ?: ""
-                val shareVal = selectedShares[m.id] ?: "0"
+              item {
+                DiwanCard(contentPadding = 12.dp) {
+                  KeyValueRow("القضية", title)
+                  KeyValueRow("نطاق التحديد", selectionSummaryText)
+                  KeyValueRow("إجمالي المشمولين المعتمدين", "${resolvedMembers.size} فرد", showDivider = false)
+                }
+              }
+              items(resolvedMembers, key = { it.id }) { m ->
+                val br = branchNamesById[m.branchId] ?: ""
+                val fam = familyNamesById[m.familyId] ?: ""
+                val shareVal = shareInputs[m.id] ?: "0"
                 DiwanCard(contentPadding = 14.dp) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -429,14 +364,22 @@ fun CreateCaseScreen(
                       Text(m.fullLineageName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                       Text("$br • $fam", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = { selectedShares.remove(m.id) }) {
-                      Icon(Icons.Outlined.DeleteOutline, contentDescription = "إزالة من القائمة")
+                    IconButton(
+                      onClick = {
+                        selection = selection.copy(
+                          selectedIndividualIds = selection.selectedIndividualIds - m.id,
+                          manuallyExcludedIds = selection.manuallyExcludedIds + m.id,
+                        )
+                        shareInputs.remove(m.id)
+                      },
+                    ) {
+                      Icon(Icons.Outlined.DeleteOutline, contentDescription = "استبعاد من الدية")
                     }
                   }
                   Spacer(Modifier.height(8.dp))
                   OutlinedTextField(
                     value = shareVal,
-                    onValueChange = { selectedShares[m.id] = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = { shareInputs[m.id] = it.filter { ch -> ch.isDigit() } },
                     label = { Text("حصة الفرد (د.ع)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -448,12 +391,12 @@ fun CreateCaseScreen(
           }
 
           fun submitCase() {
-            val drafts = selectedMemberList.map { m ->
-              val share = (selectedShares[m.id] ?: "0").toLongOrNull() ?: 0L
+            val drafts = resolvedMembers.map { m ->
+              val share = (shareInputs[m.id] ?: "0").filter { it.isDigit() }.toLongOrNull() ?: 0L
               DiwanRepository.MemberShareDraft(
                 member = m,
-                branchName = data.branchesById[m.branchId]?.name ?: "فخذ",
-                familyName = data.familiesById[m.familyId]?.name ?: "عائلة",
+                branchName = branchNamesById[m.branchId] ?: "فخذ",
+                familyName = familyNamesById[m.familyId] ?: "عائلة",
                 shareAmount = share,
               )
             }
@@ -463,6 +406,7 @@ fun CreateCaseScreen(
               description = description.ifBlank { null },
               targetAmount = targetAmount,
               shares = drafts,
+              selectionSummary = selectionSummaryText,
               onCreated = onCaseCreated,
             )
           }
@@ -476,13 +420,13 @@ fun CreateCaseScreen(
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.weight(1f).height(50.dp),
             ) {
-              Text("السابق")
+              Text("رجوع")
             }
             Button(
               onClick = {
                 if (sharesMatchTarget) submitCase() else showMismatchConfirm = true
               },
-              enabled = !isBusy && selectedMemberList.isNotEmpty(),
+              enabled = !isBusy && resolvedMembers.isNotEmpty(),
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.weight(2f).height(50.dp).testTag("case_submit_button"),
             ) {
@@ -492,8 +436,8 @@ fun CreateCaseScreen(
 
           if (showMismatchConfirm) {
             ConfirmSensitiveDialog(
-              title = "مجموع الحصص يختلف عن المبلغ المستهدف",
-              message = "المبلغ المستهدف هو ${ClanFormatters.formatIqd(targetAmount)} بينما مجموع الحصص المدخلة هو ${ClanFormatters.formatIqd(totalSharesAmount)}. لن يقوم النظام بتعديل أي قيمة تلقائياً؛ هل تريد اعتماد الدية كما هي؟",
+              title = "اختلاف إجمالي الحصص عن المستهدف",
+              message = "المبلغ المستهدف هو ${ClanFormatters.formatIqd(targetAmount)} بينما مجموع الحصص المدخلة هو ${ClanFormatters.formatIqd(totalSharesAmount)}. لن يغيّر النظام أي مبلغ تلقائياً؛ هل تريد اعتماد الدية بهذه القيم؟",
               confirmLabel = "اعتماد كما هي",
               onConfirm = { submitCase() },
               onDismiss = { showMismatchConfirm = false },

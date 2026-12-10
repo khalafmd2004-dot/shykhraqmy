@@ -76,8 +76,13 @@ object ExportUtils {
     sb.appendLine("القضية,${csvEscape(diyahCase.title)},المرجع,${csvEscape(diyahCase.referenceNumber)}")
     sb.appendLine("المبلغ المستهدف,${diyahCase.targetAmount},إجمالي الحصص,${diyahCase.totalSharesAmount},المحصل,${diyahCase.totalCollectedAmount}")
     sb.appendLine()
-    sb.appendLine("الاسم,الفخذ,العائلة,الحصة (د.ع),المدفوع (د.ع),المتبقي (د.ع),الحالة,ملاحظات الإعفاء")
+    sb.appendLine("الاسم,الفخذ,العائلة,الحصة (د.ع),المدفوع (د.ع),المتبقي (د.ع),الحالة,سبب الإعفاء/الامتناع/الاستبعاد,الجهة المعتمدة")
     caseMembers.forEach { cm ->
+      val reasonNote = listOfNotNull(
+        cm.exemptionReason,
+        cm.refusalReason?.let { r -> cm.refusalNotes?.let { n -> "$r ($n)" } ?: r },
+        cm.exclusionReason,
+      ).firstOrNull().orEmpty()
       sb.appendLine(
         listOf(
           cm.memberName,
@@ -87,7 +92,8 @@ object ExportUtils {
           cm.paidAmount.toString(),
           cm.remainingAmount.toString(),
           cm.statusEnum.arabicLabel,
-          cm.exemptionReason ?: "",
+          reasonNote,
+          cm.exemptionApprovedBy ?: cm.excludedByName ?: cm.addedByName ?: "",
         ).joinToString(",") { csvEscape(it) }
       )
     }
@@ -389,6 +395,10 @@ object ExportUtils {
           put("remainingAmount", cm.remainingAmount)
           put("paymentStatus", cm.paymentStatus)
           put("exemptionReason", cm.exemptionReason ?: "")
+          put("exemptionApprovedBy", cm.exemptionApprovedBy ?: "")
+          put("refusalReason", cm.refusalReason ?: "")
+          put("refusalNotes", cm.refusalNotes ?: "")
+          put("exclusionReason", cm.exclusionReason ?: "")
         }
       )
     }

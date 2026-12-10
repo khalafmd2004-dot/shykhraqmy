@@ -135,13 +135,9 @@ fun MemberProfileScreen(
     val memberCaseShares = remember(data.caseMembers, member.id) {
       data.caseMembers.filter { it.memberId == member.id }
     }
-    val totalRequired = memberCaseShares.sumOf {
-      if (it.statusEnum == PaymentStatus.EXEMPTED) it.paidAmount else it.shareAmount
-    }
+    val totalRequired = memberCaseShares.sumOf { it.effectiveShareForTotals }
     val totalPaid = memberCaseShares.sumOf { it.paidAmount }
-    val totalRemaining = memberCaseShares.sumOf {
-      if (it.statusEnum == PaymentStatus.EXEMPTED) 0L else it.remainingAmount
-    }
+    val totalRemaining = memberCaseShares.sumOf { it.effectiveRemainingForTotals }
     val canManage = data.profile?.effectiveCanManageMembers == true
 
     LazyColumn(
@@ -352,9 +348,9 @@ fun MemberProfileScreen(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Text("الحصة: ${ClanFormatters.formatIqd(cm.shareAmount)}", style = MaterialTheme.typography.bodySmall)
+              Text("الحصة: ${ClanFormatters.formatIqd(cm.effectiveShareForTotals)}", style = MaterialTheme.typography.bodySmall)
               Text("المدفوع: ${ClanFormatters.formatIqd(cm.paidAmount)}", style = MaterialTheme.typography.bodySmall, color = StatusPaidText)
-              Text("المتبقي: ${ClanFormatters.formatIqd(cm.remainingAmount)}", style = MaterialTheme.typography.bodySmall, color = StatusPartialText)
+              Text("المتبقي: ${ClanFormatters.formatIqd(cm.effectiveRemainingForTotals)}", style = MaterialTheme.typography.bodySmall, color = StatusPartialText)
             }
           }
         }

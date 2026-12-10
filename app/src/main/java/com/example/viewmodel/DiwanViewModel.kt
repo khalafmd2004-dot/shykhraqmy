@@ -50,6 +50,7 @@ data class DashboardMetrics(
   val adultsCount: Int = 0,
   val minorsCount: Int = 0,
   val openCasesCount: Int = 0,
+  val totalRequiredAmount: Long = 0L,
   val totalCollectedAmount: Long = 0L,
   val totalRemainingAmount: Long = 0L,
 )
@@ -242,10 +243,9 @@ class DiwanViewModel(
     val minors = activeMembers.size - adults
 
     val openCases = cases.count { it.status == CaseStatus.OPEN.name }
+    val requiredTotal = cases.sumOf { it.targetAmount }
     val collected = caseMembers.sumOf { it.paidAmount }
-    val remaining = caseMembers.sumOf {
-      if (it.paymentStatus == PaymentStatus.EXEMPTED.name) 0L else it.remainingAmount
-    }
+    val remaining = caseMembers.sumOf { it.effectiveRemainingForTotals }
 
     val hasDemo = branches.any { it.demoData } ||
       families.any { it.demoData } ||
@@ -281,6 +281,7 @@ class DiwanViewModel(
           adultsCount = adults,
           minorsCount = minors,
           openCasesCount = openCases,
+          totalRequiredAmount = requiredTotal,
           totalCollectedAmount = collected,
           totalRemainingAmount = remaining,
         ),
@@ -464,6 +465,7 @@ class DiwanViewModel(
     description: String?,
     targetAmount: Long,
     shares: List<DiwanRepository.MemberShareDraft>,
+    selectionSummary: String? = null,
     onCreated: (String) -> Unit,
   ) {
     val tribe = data.tribe ?: return
@@ -479,6 +481,7 @@ class DiwanViewModel(
         description = description,
         targetAmount = targetAmount,
         shares = shares,
+        selectionSummary = selectionSummary,
       )
       _isBusy.value = false
       res.onSuccess { caseId ->
@@ -493,6 +496,58 @@ class DiwanViewModel(
   fun updateCaseStatus(data: DiwanWorkspaceData, diyahCase: DiyahCase, newStatus: CaseStatus) {
     runAction("تم تحديث حالة القضية إلى ${newStatus.arabicLabel}") {
       repository.updateCaseStatus(diyahCase, actorLabel(data), newStatus)
+    }
+  }
+
+  fun addMembersToCase(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    existingCaseMembers: List<CaseMember>,
+    newDrafts: List<DiwanRepository.MemberShareDraft>,
+    selectionSummary: String? = null,
+  ) {
+    runAction("تمت إضافة المشمولين وتحديث إجمالي الدية") {
+      repository.addMembersToCase(
+        diyahCase = diyahCase,
+        actorName = actorLabel(data),
+        existingCaseMembers = existingCaseMembers,
+        newDrafts = newDrafts,
+        selectionSummary = selectionSummary,
+      )
+    }
+  }
+
+  fun excludeMemberFromCase(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    caseMember: CaseMember,
+    reason: String,
+  ) {
+    runAction("تم استبعاد الفرد وتصنيفه كغير مشمول بالدية") {
+      repository.excludeMemberFromCase(diyahCase, caseMember, actorLabel(data), reason)
+    }
+  }
+
+  fun markMemberRefused(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    caseMember: CaseMember,
+    reason: String,
+    notes: String?,
+  ) {
+    runAction("تم توثيق الامتناع عن الدفع مع بقاء الحصة في المتبقي") {
+      repository.markMemberRefused(diyahCase, caseMember, actorLabel(data), reason, notes)
+    }
+  }
+
+  fun restoreCaseMember(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    caseMember: CaseMember,
+    targetShareAmount: Long,
+  ) {
+    runAction("تمت إعادة شمول الفرد في الدية") {
+      repository.restoreCaseMember(diyahCase, caseMember, actorLabel(data), targetShareAmount)
     }
   }
 
@@ -554,9 +609,10 @@ class DiwanViewModel(
     diyahCase: DiyahCase,
     caseMember: CaseMember,
     reason: String,
+    approvedBy: String? = null,
   ) {
     runAction("تم توثيق الإعفاء الإداري بنجاح") {
-      repository.exemptCaseMember(diyahCase, caseMember, actorLabel(data), reason)
+      repository.exemptCaseMember(diyahCase, caseMember, actorLabel(data), reason, approvedBy)
     }
   }
 

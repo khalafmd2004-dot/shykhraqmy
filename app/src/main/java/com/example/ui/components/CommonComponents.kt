@@ -368,8 +368,10 @@ fun PaymentStatusBadge(status: PaymentStatus, modifier: Modifier = Modifier) {
   val (bg, fg) = when (status) {
     PaymentStatus.COMPLETED -> StatusPaidBg to StatusPaidText
     PaymentStatus.PARTIAL -> StatusPartialBg to StatusPartialText
-    PaymentStatus.UNPAID -> StatusUnpaidBg to StatusUnpaidText
+    PaymentStatus.UNPAID -> GoldSoftBg to GoldDeepText
+    PaymentStatus.REFUSED -> StatusUnpaidBg to StatusUnpaidText
     PaymentStatus.EXEMPTED -> StatusExemptBg to StatusExemptText
+    PaymentStatus.NOT_INCLUDED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
   }
   MinimalPill(text = status.arabicLabel, modifier = modifier, containerColor = bg, contentColor = fg)
 }

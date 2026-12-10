@@ -20,30 +20,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Logout
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -131,13 +120,12 @@ import kotlinx.coroutines.launch
 
 object DiwanRoutes {
   const val DASHBOARD = "dashboard"
-  const val BRANCHES = "branches"
-  const val MEMBERS = "members"
+  const val CLAN = "clan"
   const val CASES = "cases"
-  const val REPORTS = "reports"
-
-  const val DIRECTORY = "directory"
   const val MORE = "more"
+
+  const val REPORTS = "reports"
+  const val DIRECTORY = "directory"
   const val MEMBER_DETAIL = "member_detail"
   const val CASE_DETAIL = "case_detail"
   const val CREATE_CASE = "create_case"
@@ -157,10 +145,9 @@ private data class TopNavItem(
 
 private val topNavItems = listOf(
   TopNavItem(DiwanRoutes.DASHBOARD, "الرئيسية", Icons.Filled.Home, Icons.Outlined.Home, "nav_dashboard"),
-  TopNavItem(DiwanRoutes.BRANCHES, "الأفخاذ", Icons.Filled.AccountTree, Icons.Outlined.AccountTree, "nav_branches"),
-  TopNavItem(DiwanRoutes.MEMBERS, "الأفراد", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_members"),
+  TopNavItem(DiwanRoutes.CLAN, "العشيرة", Icons.Filled.Groups, Icons.Outlined.Groups, "nav_clan"),
   TopNavItem(DiwanRoutes.CASES, "الديات", Icons.Filled.Gavel, Icons.Outlined.Gavel, "nav_cases"),
-  TopNavItem(DiwanRoutes.REPORTS, "التقارير", Icons.Filled.Assessment, Icons.Outlined.Assessment, "nav_reports"),
+  TopNavItem(DiwanRoutes.MORE, "المزيد", Icons.Filled.Tune, Icons.Outlined.Tune, "nav_more"),
 )
 
 @Composable
@@ -390,11 +377,10 @@ private fun AuthenticatedShell(
   val scope = rememberCoroutineScope()
 
   var showGlobalSearch by remember { mutableStateOf(false) }
-  var showAdminMenu by remember { mutableStateOf(false) }
   var showSignOutConfirm by remember { mutableStateOf(false) }
   var clanFilterBranchId by remember { mutableStateOf<String?>(null) }
   var clanFilterFamilyId by remember { mutableStateOf<String?>(null) }
-  var branchScreenInitialTab by remember { mutableStateOf(ClanTabMode.BRANCHES) }
+  var clanInitialTab by remember { mutableStateOf(ClanTabMode.MEMBERS) }
   var openAddMemberOnLaunch by remember { mutableStateOf(false) }
 
   val topRoutes = remember { topNavItems.map { it.route }.toSet() }
@@ -481,10 +467,9 @@ private fun AuthenticatedShell(
                       Text(
                         text = when (currentRoute) {
                           DiwanRoutes.DASHBOARD -> "الشيخ"
-                          DiwanRoutes.BRANCHES -> "الأفخاذ والعوائل"
-                          DiwanRoutes.MEMBERS -> "أفراد العشيرة"
-                          DiwanRoutes.CASES -> "قضايا الديات"
-                          DiwanRoutes.REPORTS -> "التقارير والكشوفات"
+                          DiwanRoutes.CLAN -> "العشيرة والأفراد"
+                          DiwanRoutes.CASES -> "الديات"
+                          DiwanRoutes.MORE -> "المزيد والإدارة"
                           else -> "الشيخ"
                         },
                         style = MaterialTheme.typography.titleLarge,
@@ -537,113 +522,6 @@ private fun AuthenticatedShell(
                       contentDescription = "البحث الشامل",
                       tint = MaterialTheme.colorScheme.onSurface,
                     )
-                  }
-                  IconButton(
-                    onClick = { navController.navigate(DiwanRoutes.DIRECTORY) },
-                    modifier = Modifier.testTag("topbar_directory_button"),
-                  ) {
-                    Icon(
-                      Icons.Outlined.Contacts,
-                      contentDescription = "دليل التواصل",
-                      tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                  }
-                  Box {
-                    IconButton(
-                      onClick = { showAdminMenu = true },
-                      modifier = Modifier.testTag("topbar_more_menu"),
-                    ) {
-                      Icon(
-                        Icons.Outlined.MoreVert,
-                        contentDescription = "المزيد والإدارة",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                      )
-                    }
-                    DropdownMenu(
-                      expanded = showAdminMenu,
-                      onDismissRequest = { showAdminMenu = false },
-                      containerColor = MaterialTheme.colorScheme.surface,
-                    ) {
-                      DropdownMenuItem(
-                        text = { Text("دليل أرقام التواصل") },
-                        leadingIcon = { Icon(Icons.Outlined.Contacts, contentDescription = null) },
-                        onClick = {
-                          showAdminMenu = false
-                          navController.navigate(DiwanRoutes.DIRECTORY)
-                        },
-                      )
-                      DropdownMenuItem(
-                        text = { Text("سجل العمليات والتدقيق") },
-                        leadingIcon = { Icon(Icons.Outlined.History, contentDescription = null) },
-                        onClick = {
-                          showAdminMenu = false
-                          navController.navigate(DiwanRoutes.AUDIT_LOGS)
-                        },
-                      )
-                      if (data.profile?.isSheikhRole == true) {
-                        DropdownMenuItem(
-                          text = { Text("فريق الإدارة والصلاحيات") },
-                          leadingIcon = { Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null) },
-                          onClick = {
-                            showAdminMenu = false
-                            navController.navigate(DiwanRoutes.TEAM)
-                          },
-                        )
-                      }
-                      if (data.isPlatformOwner) {
-                        DropdownMenuItem(
-                          text = {
-                            Text(
-                              "إدارة الشيوخ والعشائر (حصري)",
-                              color = com.example.ui.theme.GoldDeepText,
-                              fontWeight = FontWeight.Bold,
-                            )
-                          },
-                          leadingIcon = {
-                            Icon(
-                              Icons.Outlined.WorkspacePremium,
-                              contentDescription = null,
-                              tint = com.example.ui.theme.GoldDeepText,
-                            )
-                          },
-                          onClick = {
-                            showAdminMenu = false
-                            navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS)
-                          },
-                        )
-                      }
-                      DropdownMenuItem(
-                        text = { Text("الإعدادات والنسخ الاحتياطي") },
-                        leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                        onClick = {
-                          showAdminMenu = false
-                          navController.navigate(DiwanRoutes.SETTINGS)
-                        },
-                      )
-                      DropdownMenuItem(
-                        text = { Text("مركز الإدارة والحساب") },
-                        leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
-                        onClick = {
-                          showAdminMenu = false
-                          navController.navigate(DiwanRoutes.MORE)
-                        },
-                      )
-                      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                      DropdownMenuItem(
-                        text = { Text("تسجيل الخروج", color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = {
-                          Icon(
-                            Icons.Outlined.Logout,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                          )
-                        },
-                        onClick = {
-                          showAdminMenu = false
-                          showSignOutConfirm = true
-                        },
-                      )
-                    }
                   }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -721,52 +599,43 @@ private fun AuthenticatedShell(
                   onOpenAddMember = {
                     clanFilterBranchId = null
                     clanFilterFamilyId = null
+                    clanInitialTab = ClanTabMode.MEMBERS
                     openAddMemberOnLaunch = true
-                    navigateTop(DiwanRoutes.MEMBERS)
+                    navigateTop(DiwanRoutes.CLAN)
                   },
                   onOpenCreateCase = { navController.navigate(DiwanRoutes.CREATE_CASE) },
-                  onOpenCaseDetail = { caseId -> navController.navigate("${DiwanRoutes.CASE_DETAIL}/$caseId") },
-                  onOpenMemberDetail = { memberId -> navController.navigate("${DiwanRoutes.MEMBER_DETAIL}/$memberId") },
-                  onOpenAuditLogs = { navController.navigate(DiwanRoutes.AUDIT_LOGS) },
                   onSeedDemoData = { viewModel.seedDemoData(data) },
                   onOpenBranchesTab = {
-                    branchScreenInitialTab = ClanTabMode.BRANCHES
-                    navigateTop(DiwanRoutes.BRANCHES)
+                    clanFilterBranchId = null
+                    clanFilterFamilyId = null
+                    clanInitialTab = ClanTabMode.BRANCHES
+                    navigateTop(DiwanRoutes.CLAN)
                   },
-                  onOpenMembersTab = { navigateTop(DiwanRoutes.MEMBERS) },
+                  onOpenFamiliesTab = {
+                    clanFilterBranchId = null
+                    clanFilterFamilyId = null
+                    clanInitialTab = ClanTabMode.FAMILIES
+                    navigateTop(DiwanRoutes.CLAN)
+                  },
+                  onOpenMembersTab = {
+                    clanFilterBranchId = null
+                    clanFilterFamilyId = null
+                    clanInitialTab = ClanTabMode.MEMBERS
+                    navigateTop(DiwanRoutes.CLAN)
+                  },
                   onOpenCasesTab = { navigateTop(DiwanRoutes.CASES) },
                 )
               }
 
-              composable(DiwanRoutes.BRANCHES) {
+              composable(DiwanRoutes.CLAN) {
                 ClanScreen(
                   data = data,
                   viewModel = viewModel,
                   initialBranchFilterId = clanFilterBranchId,
                   initialFamilyFilterId = clanFilterFamilyId,
-                  initialTab = branchScreenInitialTab,
-                  lockedStructureOnly = true,
-                  openAddMemberOnLaunch = false,
-                  onConsumedLaunchAction = {},
-                  onOpenMemberDetail = { memberId ->
-                    navController.navigate("${DiwanRoutes.MEMBER_DETAIL}/$memberId")
-                  },
-                  onJumpToFamilyMembers = { branchId, familyId ->
-                    clanFilterBranchId = branchId
-                    clanFilterFamilyId = familyId
-                    navigateTop(DiwanRoutes.MEMBERS)
-                  },
-                )
-              }
-
-              composable(DiwanRoutes.MEMBERS) {
-                ClanScreen(
-                  data = data,
-                  viewModel = viewModel,
-                  initialBranchFilterId = clanFilterBranchId,
-                  initialFamilyFilterId = clanFilterFamilyId,
-                  initialTab = ClanTabMode.MEMBERS,
-                  lockedMembersOnly = true,
+                  initialTab = clanInitialTab,
+                  lockedStructureOnly = false,
+                  lockedMembersOnly = false,
                   openAddMemberOnLaunch = openAddMemberOnLaunch,
                   onConsumedLaunchAction = { openAddMemberOnLaunch = false },
                   onOpenMemberDetail = { memberId ->
@@ -785,11 +654,26 @@ private fun AuthenticatedShell(
                 )
               }
 
-              composable(DiwanRoutes.REPORTS) {
-                ReportsScreen(
+              composable(DiwanRoutes.MORE) {
+                MoreScreen(
                   data = data,
                   showTopBar = false,
                   onBack = { navigateTop(DiwanRoutes.DASHBOARD) },
+                  onOpenDirectory = { navController.navigate(DiwanRoutes.DIRECTORY) },
+                  onOpenReports = { navController.navigate(DiwanRoutes.REPORTS) },
+                  onOpenAuditLogs = { navController.navigate(DiwanRoutes.AUDIT_LOGS) },
+                  onOpenTeamManagement = { navController.navigate(DiwanRoutes.TEAM) },
+                  onOpenPlatformSheikhs = { navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS) },
+                  onOpenSettingsBackup = { navController.navigate(DiwanRoutes.SETTINGS) },
+                  onSignOut = onSignOut,
+                )
+              }
+
+              composable(DiwanRoutes.REPORTS) {
+                ReportsScreen(
+                  data = data,
+                  showTopBar = true,
+                  onBack = { navController.popBackStack() },
                   onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
                 )
               }
@@ -804,20 +688,6 @@ private fun AuthenticatedShell(
                   onShowCopied = { msg ->
                     scope.launch { snackbarHostState.showSnackbar(msg) }
                   },
-                )
-              }
-
-              composable(DiwanRoutes.MORE) {
-                MoreScreen(
-                  data = data,
-                  onBack = { navController.popBackStack() },
-                  onOpenDirectory = { navController.navigate(DiwanRoutes.DIRECTORY) },
-                  onOpenReports = { navigateTop(DiwanRoutes.REPORTS) },
-                  onOpenAuditLogs = { navController.navigate(DiwanRoutes.AUDIT_LOGS) },
-                  onOpenTeamManagement = { navController.navigate(DiwanRoutes.TEAM) },
-                  onOpenPlatformSheikhs = { navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS) },
-                  onOpenSettingsBackup = { navController.navigate(DiwanRoutes.SETTINGS) },
-                  onSignOut = onSignOut,
                 )
               }
 
@@ -925,14 +795,15 @@ private fun AuthenticatedShell(
       onOpenBranch = { branchId ->
         clanFilterBranchId = branchId
         clanFilterFamilyId = null
-        branchScreenInitialTab = ClanTabMode.FAMILIES
-        navigateTop(DiwanRoutes.BRANCHES)
+        clanInitialTab = ClanTabMode.FAMILIES
+        navigateTop(DiwanRoutes.CLAN)
       },
       onOpenFamily = { familyId ->
         val fam = data.familiesById[familyId]
         clanFilterBranchId = fam?.branchId
         clanFilterFamilyId = familyId
-        navigateTop(DiwanRoutes.MEMBERS)
+        clanInitialTab = ClanTabMode.MEMBERS
+        navigateTop(DiwanRoutes.CLAN)
       },
       onOpenCase = { caseId ->
         navController.navigate("${DiwanRoutes.CASE_DETAIL}/$caseId")

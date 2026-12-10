@@ -714,6 +714,7 @@ fun BranchFormDialog(
 ) {
   var name by remember { mutableStateOf(initial?.name ?: "") }
   var notes by remember { mutableStateOf(initial?.notes ?: "") }
+  var showExtras by remember { mutableStateOf(!initial?.notes.isNullOrBlank()) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -728,12 +729,18 @@ fun BranchFormDialog(
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("branch_name_input"),
         )
-        OutlinedTextField(
-          value = notes,
-          onValueChange = { notes = it },
-          label = { Text("ملاحظات (اختياري)") },
-          modifier = Modifier.fillMaxWidth(),
-        )
+        if (!showExtras) {
+          TextButton(onClick = { showExtras = true }) {
+            Text("+ إضافة ملاحظات (اختياري)")
+          }
+        } else {
+          OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("ملاحظات (اختياري)") },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
       }
     },
     confirmButton = {
@@ -769,6 +776,9 @@ fun FamilyFormDialog(
   var name by remember { mutableStateOf(initial?.name ?: "") }
   var phone by remember { mutableStateOf(initial?.headPhone ?: "") }
   var notes by remember { mutableStateOf(initial?.notes ?: "") }
+  var showExtras by remember {
+    mutableStateOf(!initial?.headPhone.isNullOrBlank() || !initial?.notes.isNullOrBlank())
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -812,20 +822,26 @@ fun FamilyFormDialog(
           singleLine = true,
           modifier = Modifier.fillMaxWidth().testTag("family_name_input"),
         )
-        OutlinedTextField(
-          value = phone,
-          onValueChange = { phone = it },
-          label = { Text("هاتف رب العائلة (اختياري)") },
-          singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-          modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-          value = notes,
-          onValueChange = { notes = it },
-          label = { Text("ملاحظات (اختياري)") },
-          modifier = Modifier.fillMaxWidth(),
-        )
+        if (!showExtras) {
+          TextButton(onClick = { showExtras = true }) {
+            Text("+ تفاصيل إضافية (الهاتف والملاحظات)")
+          }
+        } else {
+          OutlinedTextField(
+            value = phone,
+            onValueChange = { phone = it },
+            label = { Text("هاتف رب العائلة (اختياري)") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("ملاحظات (اختياري)") },
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
       }
     },
     confirmButton = {
@@ -873,6 +889,9 @@ fun MemberFormDialog(
   var phone2 by remember { mutableStateOf(initial?.secondaryPhone ?: "") }
   var notes by remember { mutableStateOf(initial?.notes ?: "") }
   var consent by remember { mutableStateOf(initial?.consentRecorded ?: true) }
+  var showExtras by remember {
+    mutableStateOf(!initial?.secondaryPhone.isNullOrBlank() || !initial?.notes.isNullOrBlank())
+  }
 
   var selectedBranch by remember {
     mutableStateOf(
@@ -995,20 +1014,22 @@ fun MemberFormDialog(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("member_fullname_input"),
           )
-          OutlinedTextField(
-            value = fatherName,
-            onValueChange = { fatherName = it },
-            label = { Text("اسم الأب *") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("member_father_input"),
-          )
-          OutlinedTextField(
-            value = grandFatherName,
-            onValueChange = { grandFatherName = it },
-            label = { Text("اسم الجد *") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("member_grandfather_input"),
-          )
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+              value = fatherName,
+              onValueChange = { fatherName = it },
+              label = { Text("الأب *") },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("member_father_input"),
+            )
+            OutlinedTextField(
+              value = grandFatherName,
+              onValueChange = { grandFatherName = it },
+              label = { Text("الجد *") },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("member_grandfather_input"),
+            )
+          }
           OutlinedTextField(
             value = birthText,
             onValueChange = { birthText = it },
@@ -1016,9 +1037,9 @@ fun MemberFormDialog(
             supportingText = {
               if (computedAge != null) {
                 val cls = if (computedAge >= threshold) "بالغ" else "غير بالغ"
-                Text("العمر المحسوب: $computedAge سنة ($cls)")
+                Text("العمر: $computedAge سنة ($cls)")
               } else {
-                Text("صيغة التاريخ: 1990-05-15", color = MaterialTheme.colorScheme.error)
+                Text("الصيغة: 1990-05-15", color = MaterialTheme.colorScheme.error)
               }
             },
             singleLine = true,
@@ -1032,20 +1053,27 @@ fun MemberFormDialog(
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("member_phone_input"),
           )
-          OutlinedTextField(
-            value = phone2,
-            onValueChange = { phone2 = it },
-            label = { Text("رقم هاتف بديل (اختياري)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          OutlinedTextField(
-            value = notes,
-            onValueChange = { notes = it },
-            label = { Text("ملاحظات إدارية (اختياري)") },
-            modifier = Modifier.fillMaxWidth(),
-          )
+
+          if (!showExtras) {
+            TextButton(onClick = { showExtras = true }) {
+              Text("+ تفاصيل إضافية (هاتف بديل وملاحظات)")
+            }
+          } else {
+            OutlinedTextField(
+              value = phone2,
+              onValueChange = { phone2 = it },
+              label = { Text("رقم هاتف بديل (اختياري)") },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+              value = notes,
+              onValueChange = { notes = it },
+              label = { Text("ملاحظات إدارية (اختياري)") },
+              modifier = Modifier.fillMaxWidth(),
+            )
+          }
           Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier

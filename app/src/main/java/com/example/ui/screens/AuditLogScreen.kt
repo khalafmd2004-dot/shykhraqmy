@@ -154,7 +154,10 @@ fun AuditLogScreen(
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           items(visibleLogs, key = { it.id }) { log ->
-            val isSensitive = log.actionType.contains("REVERSAL") || log.actionType.contains("EXEMPT")
+            val isSensitive = log.actionType.contains("REVERSAL") ||
+              log.actionType.contains("EXEMPT") ||
+              log.actionType.contains("REFUSE") ||
+              log.actionType.contains("EXCLUDE")
             DiwanCard(contentPadding = 14.dp) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -231,6 +234,10 @@ private fun translateActionType(raw: String): String = when (raw) {
   "MEMBER_RESTORE", "RESTORE_MEMBER" -> "استعادة فرد"
   "CASE_CREATE", "CREATE_CASE" -> "إنشاء دية"
   "CASE_STATUS", "UPDATE_CASE_STATUS" -> "تغيير حالة دية"
+  "CASE_MEMBER_INCLUDE" -> "إضافة مشمولين للدية"
+  "CASE_MEMBER_EXCLUDE" -> "استبعاد من الدية"
+  "MEMBER_REFUSE" -> "تسجيل امتناع عن الدفع"
+  "MEMBER_STATUS_RESTORE" -> "إعادة شمول بالدية"
   "SHARE_UPDATE", "UPDATE_SHARE" -> "تعديل حصة"
   "PAYMENT_RECORD", "RECORD_PAYMENT" -> "تسجيل دفعة"
   "PAYMENT_REVERSE", "PAYMENT_REVERSAL" -> "عكس دفعة"

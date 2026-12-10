@@ -205,13 +205,14 @@ fun ReportsScreen(
       }
       ReportTab.DIYAH -> {
         val c = activeCase
+        val summary = com.example.util.DiyahMath.summarizeCase(c, filteredCaseMembers)
         ExportUtils.generatePdfReportBytes(
           title = c?.title ?: "تقرير الدية",
-          subtitle = "المرجع: ${c?.referenceNumber ?: "-"} | عدد المشمولين: ${filteredCaseMembers.size}",
+          subtitle = "المرجع: ${c?.referenceNumber ?: "-"} | المشمولون: ${summary.includedCount}",
           summaryLines = listOf(
             "المبلغ المستهدف: ${ClanFormatters.formatIqd(c?.targetAmount ?: 0L)}",
-            "إجمالي الحصص: ${ClanFormatters.formatIqd(c?.totalSharesAmount ?: 0L)}",
-            "المحصل: ${ClanFormatters.formatIqd(c?.totalCollectedAmount ?: 0L)}",
+            "إجمالي حصص المشمولين: ${ClanFormatters.formatIqd(summary.totalSharesAmount)}",
+            "المحصل: ${ClanFormatters.formatIqd(summary.totalCollectedAmount)} | المتبقي: ${ClanFormatters.formatIqd(summary.totalRemainingAmount)}",
           ),
           headers = listOf("الاسم", "الفخذ", "الحصة", "المدفوع", "المتبقي", "الحالة"),
           rows = filteredCaseMembers.map { cm ->
@@ -220,7 +221,7 @@ fun ReportsScreen(
               cm.branchName,
               ClanFormatters.formatNumber(cm.shareAmount),
               ClanFormatters.formatNumber(cm.paidAmount),
-              ClanFormatters.formatNumber(cm.remainingAmount),
+              ClanFormatters.formatNumber(cm.effectiveRemainingForTotals),
               cm.statusEnum.arabicLabel,
             )
           },
@@ -584,6 +585,10 @@ fun ReportsScreen(
                 )
               }
             } else {
+              val allActiveSummary = com.example.util.DiyahMath.summarizeCase(
+                activeCase,
+                data.caseMembers.filter { it.caseId == activeCase.id },
+              )
               item {
                 DiwanCard(contentPadding = 14.dp) {
                   Text(
@@ -593,15 +598,20 @@ fun ReportsScreen(
                   )
                   Spacer(Modifier.height(6.dp))
                   Text("المبلغ المستهدف: ${ClanFormatters.formatIqd(activeCase.targetAmount)}")
-                  Text("إجمالي الحصص: ${ClanFormatters.formatIqd(activeCase.totalSharesAmount)}")
+                  Text("إجمالي الحصص: ${ClanFormatters.formatIqd(allActiveSummary.totalSharesAmount)}")
                   Text(
-                    "المحصل: ${ClanFormatters.formatIqd(activeCase.totalCollectedAmount)}",
+                    "المحصل: ${ClanFormatters.formatIqd(allActiveSummary.totalCollectedAmount)}",
                     color = StatusPaidText,
                     fontWeight = FontWeight.Bold,
                   )
                   Text(
-                    "المتبقي: ${ClanFormatters.formatIqd(activeCase.remainingFromShares)}",
+                    "المتبقي: ${ClanFormatters.formatIqd(allActiveSummary.totalRemainingAmount)}",
                     color = StatusPartialText,
+                  )
+                  Text(
+                    "المدفوعون: ${allActiveSummary.completedCount} | المتأخرون: ${allActiveSummary.lateCount} | الممتنعون: ${allActiveSummary.refusedCount} | المعفيون: ${allActiveSummary.exemptedCount} | غير مشمولين: ${allActiveSummary.notIncludedCount}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
               }
@@ -615,7 +625,7 @@ fun ReportsScreen(
                       Text(cm.memberName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                       Text("${cm.branchName} • ${cm.familyName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                       Text(
-                        "الحصة: ${ClanFormatters.formatIqd(cm.shareAmount)} | المدفوع: ${ClanFormatters.formatIqd(cm.paidAmount)} | المتبقي: ${ClanFormatters.formatIqd(cm.remainingAmount)}",
+                        "الحصة: ${ClanFormatters.formatIqd(cm.effectiveShareForTotals)} | المدفوع: ${ClanFormatters.formatIqd(cm.paidAmount)} | المتبقي: ${ClanFormatters.formatIqd(cm.effectiveRemainingForTotals)}",
                         style = MaterialTheme.typography.bodySmall,
                       )
                     }

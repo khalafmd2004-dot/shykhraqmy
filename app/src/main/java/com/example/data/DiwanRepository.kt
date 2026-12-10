@@ -1089,19 +1089,21 @@ class DiwanRepository(
     description: String?,
     targetAmount: Long,
     shares: List<MemberShareDraft>,
+    selectionSummary: String? = null,
   ): Result<String> {
     val path = "cases"
     return try {
       val uid = requireUserId()
       require(title.trim().length in 2..160) { "عنوان القضية يجب أن يكون بين 2 و 160 حرفاً." }
       require(targetAmount > 0L) { "المبلغ المستهدف يجب أن يكون أكبر من صفر." }
-      require(shares.isNotEmpty()) { "يجب اختيار شخص واحد على الأقل ضمن الدية." }
-      require(shares.all { it.shareAmount >= 0L }) { "قيمة الحصة لا يمكن أن تكون سالبة." }
+      val uniqueShares = shares.distinctBy { it.member.id }
+      require(uniqueShares.isNotEmpty()) { "يجب اختيار شخص واحد على الأقل ضمن الدية." }
+      require(uniqueShares.all { it.shareAmount >= 0L }) { "قيمة الحصة لا يمكن أن تكون سالبة." }
 
       val staffUids = (tribe.staffUids + tribe.ownerUid).distinct().take(50)
-      val totalShares = shares.sumOf { it.shareAmount }
+      val totalShares = uniqueShares.sumOf { it.shareAmount }
       val caseRef = db.collection("cases").document()
-      val batch = db.batch()
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
 
       val casePayload = mapOf(
         "tribeId" to tribe.id,
@@ -1113,16 +1115,18 @@ class DiwanRepository(
         "targetAmount" to targetAmount,
         "totalSharesAmount" to totalShares,
         "totalCollectedAmount" to 0L,
-        "includedCount" to shares.size.toLong(),
+        "includedCount" to uniqueShares.size.toLong(),
         "status" to CaseStatus.OPEN.name,
         "demoData" to false,
         "createdByUid" to uid,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp(),
       ).filterValues { it != null } as Map<String, Any>
-      batch.set(caseRef, casePayload)
 
-      shares.forEach { draft ->
+      val firstBatch = db.batch()
+      firstBatch.set(caseRef, casePayload)
+      val firstChunk = uniqueShares.take(350)
+      firstChunk.forEach { draft ->
         val cmRef = db.collection("case_members").document()
         val status = if (draft.shareAmount == 0L) PaymentStatus.COMPLETED.name else PaymentStatus.UNPAID.name
         val cmPayload = mapOf(
@@ -1140,21 +1144,56 @@ class DiwanRepository(
           "paidAmount" to 0L,
           "remainingAmount" to draft.shareAmount,
           "paymentStatus" to status,
+          "addedByUid" to uid,
+          "addedByName" to safeActor,
           "demoData" to false,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
-        batch.set(cmRef, cmPayload)
+        firstBatch.set(cmRef, cmPayload)
+      }
+      val methodNote = selectionSummary?.takeIf { it.isNotBlank() }?.let { " | طريقة الاختيار: $it" }.orEmpty()
+      appendAuditLogToBatch(
+        firstBatch, tribe.id, tribe.ownerUid, staffUids, uid, safeActor,
+        "CASE_CREATE", "CASE", caseRef.id,
+        "إنشاء دية جديدة: ${title.trim()} (${uniqueShares.size} مشمول، إجمالي الحصص ${ClanFormatters.formatIqd(totalShares)})",
+        newValue = "المستهدف: ${ClanFormatters.formatIqd(targetAmount)}$methodNote"
+      )
+      firstBatch.commit().await()
+
+      if (uniqueShares.size > 350) {
+        uniqueShares.drop(350).chunked(400).forEach { chunk ->
+          val nextBatch = db.batch()
+          chunk.forEach { draft ->
+            val cmRef = db.collection("case_members").document()
+            val status = if (draft.shareAmount == 0L) PaymentStatus.COMPLETED.name else PaymentStatus.UNPAID.name
+            val cmPayload = mapOf(
+              "tribeId" to tribe.id,
+              "caseId" to caseRef.id,
+              "memberId" to draft.member.id,
+              "branchId" to draft.member.branchId,
+              "familyId" to draft.member.familyId,
+              "ownerUid" to tribe.ownerUid,
+              "staffUids" to staffUids,
+              "memberName" to draft.member.fullLineageName.take(160),
+              "branchName" to draft.branchName.ifBlank { "فخذ" }.take(120),
+              "familyName" to draft.familyName.ifBlank { "عائلة" }.take(120),
+              "shareAmount" to draft.shareAmount,
+              "paidAmount" to 0L,
+              "remainingAmount" to draft.shareAmount,
+              "paymentStatus" to status,
+              "addedByUid" to uid,
+              "addedByName" to safeActor,
+              "demoData" to false,
+              "createdAt" to FieldValue.serverTimestamp(),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            nextBatch.set(cmRef, cmPayload)
+          }
+          nextBatch.commit().await()
+        }
       }
 
-      appendAuditLogToBatch(
-        batch, tribe.id, tribe.ownerUid, staffUids, uid, actorName,
-        "CASE_CREATE", "CASE", caseRef.id,
-        "إنشاء دية جديدة: ${title.trim()} (${shares.size} فرد، إجمالي الحصص ${ClanFormatters.formatIqd(totalShares)})",
-        newValue = "المستهدف: ${ClanFormatters.formatIqd(targetAmount)}"
-      )
-
-      batch.commit().await()
       Result.success(caseRef.id)
     } catch (e: CancellationException) {
       throw e
@@ -1196,6 +1235,354 @@ class DiwanRepository(
     }
   }
 
+  suspend fun addMembersToCase(
+    diyahCase: DiyahCase,
+    actorName: String,
+    existingCaseMembers: List<CaseMember>,
+    newDrafts: List<MemberShareDraft>,
+    selectionSummary: String? = null,
+  ): Result<Int> {
+    val path = "case_members"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة ولا يمكن تعديل المشمولين فيها." }
+      val uniqueDrafts = newDrafts.distinctBy { it.member.id }
+      require(uniqueDrafts.isNotEmpty()) { "يرجى اختيار فرد واحد على الأقل لإضافته." }
+      require(uniqueDrafts.all { it.shareAmount >= 0L }) { "قيمة الحصة لا يمكن أن تكون سالبة." }
+
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+      val existingByMemberId = existingCaseMembers.associateBy { it.memberId }
+      val toAddOrReactivate = uniqueDrafts.filter { draft ->
+        val existing = existingByMemberId[draft.member.id]
+        existing == null || existing.statusEnum == PaymentStatus.NOT_INCLUDED
+      }
+      require(toAddOrReactivate.isNotEmpty()) { "جميع الأفراد المختارين مشمولون مسبقاً في هذه الدية." }
+
+      var addedShareDelta = 0L
+      var addedCountDelta = 0L
+      val namesPreview = toAddOrReactivate.take(5).joinToString("، ") { it.member.fullName }
+
+      toAddOrReactivate.chunked(350).forEachIndexed { chunkIdx, chunk ->
+        val batch = db.batch()
+        chunk.forEach { draft ->
+          val existing = existingByMemberId[draft.member.id]
+          if (existing != null && existing.statusEnum == PaymentStatus.NOT_INCLUDED) {
+            val share = draft.shareAmount.coerceAtLeast(existing.paidAmount)
+            val newRemaining = (share - existing.paidAmount).coerceAtLeast(0L)
+            val newStatus = when {
+              newRemaining == 0L -> PaymentStatus.COMPLETED.name
+              existing.paidAmount > 0L -> PaymentStatus.PARTIAL.name
+              else -> PaymentStatus.UNPAID.name
+            }
+            addedShareDelta += share
+            addedCountDelta += 1L
+            batch.update(
+              db.collection("case_members").document(existing.id),
+              mapOf(
+                "shareAmount" to share,
+                "remainingAmount" to newRemaining,
+                "paymentStatus" to newStatus,
+                "addedByUid" to uid,
+                "addedByName" to safeActor,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              )
+            )
+          } else {
+            val cmRef = db.collection("case_members").document()
+            val status = if (draft.shareAmount == 0L) PaymentStatus.COMPLETED.name else PaymentStatus.UNPAID.name
+            addedShareDelta += draft.shareAmount
+            addedCountDelta += 1L
+            batch.set(
+              cmRef,
+              mapOf(
+                "tribeId" to diyahCase.tribeId,
+                "caseId" to diyahCase.id,
+                "memberId" to draft.member.id,
+                "branchId" to draft.member.branchId,
+                "familyId" to draft.member.familyId,
+                "ownerUid" to diyahCase.ownerUid,
+                "staffUids" to diyahCase.staffUids,
+                "memberName" to draft.member.fullLineageName.take(160),
+                "branchName" to draft.branchName.ifBlank { "فخذ" }.take(120),
+                "familyName" to draft.familyName.ifBlank { "عائلة" }.take(120),
+                "shareAmount" to draft.shareAmount,
+                "paidAmount" to 0L,
+                "remainingAmount" to draft.shareAmount,
+                "paymentStatus" to status,
+                "addedByUid" to uid,
+                "addedByName" to safeActor,
+                "demoData" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+              )
+            )
+          }
+        }
+        if (chunkIdx == 0) {
+          val extraMore = if (toAddOrReactivate.size > 5) " وآخرين (${toAddOrReactivate.size})" else ""
+          val methodInfo = selectionSummary?.takeIf { it.isNotBlank() }?.let { " | $it" }.orEmpty()
+          appendAuditLogToBatch(
+            batch, diyahCase.tribeId, diyahCase.ownerUid, diyahCase.staffUids, uid, safeActor,
+            "CASE_MEMBER_INCLUDE", "CASE_MEMBER", diyahCase.id,
+            "إضافة ${toAddOrReactivate.size} مشمول في ${diyahCase.title}: $namesPreview$extraMore",
+            newValue = "الحصص المضافة: ${ClanFormatters.formatIqd(addedShareDelta)}$methodInfo"
+          )
+        }
+        batch.commit().await()
+      }
+
+      db.runTransaction { tx ->
+        val caseRef = db.collection("cases").document(diyahCase.id)
+        val snap = tx.get(caseRef)
+        val curShares = snap.getLong("totalSharesAmount") ?: 0L
+        val curCount = snap.getLong("includedCount") ?: 0L
+        tx.update(
+          caseRef,
+          mapOf(
+            "totalSharesAmount" to (curShares + addedShareDelta).coerceAtLeast(0L),
+            "includedCount" to (curCount + addedCountDelta).coerceAtLeast(0L),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }.await()
+
+      Result.success(toAddOrReactivate.size)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun excludeMemberFromCase(
+    diyahCase: DiyahCase,
+    caseMember: CaseMember,
+    actorName: String,
+    reason: String,
+  ): Result<Unit> {
+    val path = "case_members/${caseMember.id}"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة ولا يمكن استبعاد مشمولين منها." }
+      require(reason.trim().length in 2..500) { "يرجى ذكر سبب استبعاد الفرد من الدية." }
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+
+      db.runTransaction { tx ->
+        val cmRef = db.collection("case_members").document(caseMember.id)
+        val caseRef = db.collection("cases").document(diyahCase.id)
+        val cmSnap = tx.get(cmRef)
+        val caseSnap = tx.get(caseRef)
+
+        val currentStatus = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
+        require(currentStatus != PaymentStatus.NOT_INCLUDED.name) { "هذا الفرد غير مشمول في الدية مسبقاً." }
+
+        val currentShare = cmSnap.getLong("shareAmount") ?: 0L
+        val currentPaid = cmSnap.getLong("paidAmount") ?: 0L
+        val curTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
+        val curCount = caseSnap.getLong("includedCount") ?: 0L
+
+        // Preserve any prior paidAmount & payments ledger intact while zeroing share for unpaid exclusions
+        val preservedShare = if (currentPaid > 0L) currentPaid else 0L
+
+        tx.update(
+          cmRef,
+          mapOf(
+            "shareAmount" to preservedShare,
+            "remainingAmount" to 0L,
+            "paymentStatus" to PaymentStatus.NOT_INCLUDED.name,
+            "exclusionReason" to reason.trim().take(500),
+            "excludedByUid" to uid,
+            "excludedByName" to safeActor,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        tx.update(
+          caseRef,
+          mapOf(
+            "totalSharesAmount" to (curTotalShares - currentShare).coerceAtLeast(0L),
+            "includedCount" to (curCount - 1L).coerceAtLeast(0L),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+
+        val logRef = db.collection("audit_logs").document()
+        tx.set(
+          logRef,
+          mapOf(
+            "tribeId" to diyahCase.tribeId,
+            "ownerUid" to diyahCase.ownerUid,
+            "staffUids" to diyahCase.staffUids,
+            "actorUid" to uid,
+            "actorName" to safeActor,
+            "actionType" to "CASE_MEMBER_EXCLUDE",
+            "entityType" to "CASE_MEMBER",
+            "entityId" to caseMember.id,
+            "summary" to "استبعاد ${caseMember.memberName} من ${diyahCase.title}",
+            "oldValue" to "$currentStatus | الحصة: ${ClanFormatters.formatIqd(currentShare)}",
+            "newValue" to "غير مشمول بالدية | السبب: ${reason.trim()}",
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun markMemberRefused(
+    diyahCase: DiyahCase,
+    caseMember: CaseMember,
+    actorName: String,
+    reason: String,
+    notes: String?,
+  ): Result<Unit> {
+    val path = "case_members/${caseMember.id}"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة." }
+      require(reason.trim().length in 2..500) { "يرجى ذكر سبب الامتناع عن الدفع." }
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+
+      db.runTransaction { tx ->
+        val cmRef = db.collection("case_members").document(caseMember.id)
+        val cmSnap = tx.get(cmRef)
+        val share = cmSnap.getLong("shareAmount") ?: 0L
+        val paid = cmSnap.getLong("paidAmount") ?: 0L
+        val curStatus = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
+        require(curStatus != PaymentStatus.NOT_INCLUDED.name) { "لا يمكن تسجيل امتناع لفرد غير مشمول بالدية." }
+        require(curStatus != PaymentStatus.EXEMPTED.name) { "هذا الفرد معفى إدارياً من الدفع." }
+        val remaining = (share - paid).coerceAtLeast(0L)
+        require(remaining > 0L) { "هذا الفرد مسدد حصته بالكامل ولا توجد عليه ذمة متبقية." }
+
+        val updateMap = mutableMapOf<String, Any>(
+          "remainingAmount" to remaining,
+          "paymentStatus" to PaymentStatus.REFUSED.name,
+          "refusalReason" to reason.trim().take(500),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+        notes?.trim()?.takeIf { it.isNotEmpty() }?.take(500)?.let { updateMap["refusalNotes"] = it }
+        tx.update(cmRef, updateMap)
+
+        val logRef = db.collection("audit_logs").document()
+        tx.set(
+          logRef,
+          mapOf(
+            "tribeId" to diyahCase.tribeId,
+            "ownerUid" to diyahCase.ownerUid,
+            "staffUids" to diyahCase.staffUids,
+            "actorUid" to uid,
+            "actorName" to safeActor,
+            "actionType" to "MEMBER_REFUSE",
+            "entityType" to "CASE_MEMBER",
+            "entityId" to caseMember.id,
+            "summary" to "تسجيل امتناع ${caseMember.memberName} عن الدفع في ${diyahCase.title}",
+            "oldValue" to curStatus,
+            "newValue" to "ممتنع عن الدفع | السبب: ${reason.trim()}",
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun restoreCaseMember(
+    diyahCase: DiyahCase,
+    caseMember: CaseMember,
+    actorName: String,
+    targetShareAmount: Long,
+  ): Result<Unit> {
+    val path = "case_members/${caseMember.id}"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة." }
+      require(targetShareAmount >= 0L) { "قيمة الحصة يجب أن تكون موجبة أو صفر." }
+      require(targetShareAmount >= caseMember.paidAmount) {
+        "الحصة لا يمكن أن تقل عن المبلغ المدفوع مسبقاً (${ClanFormatters.formatIqd(caseMember.paidAmount)})."
+      }
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+
+      db.runTransaction { tx ->
+        val cmRef = db.collection("case_members").document(caseMember.id)
+        val caseRef = db.collection("cases").document(diyahCase.id)
+        val cmSnap = tx.get(cmRef)
+        val caseSnap = tx.get(caseRef)
+
+        val curStatus = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
+        val curShare = cmSnap.getLong("shareAmount") ?: 0L
+        val curPaid = cmSnap.getLong("paidAmount") ?: 0L
+        val curTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
+        val curCount = caseSnap.getLong("includedCount") ?: 0L
+
+        val newRemaining = (targetShareAmount - curPaid).coerceAtLeast(0L)
+        val newStatus = when {
+          newRemaining == 0L -> PaymentStatus.COMPLETED.name
+          curPaid > 0L -> PaymentStatus.PARTIAL.name
+          else -> PaymentStatus.UNPAID.name
+        }
+
+        val wasExcluded = curStatus == PaymentStatus.NOT_INCLUDED.name
+        val shareDelta = if (wasExcluded) targetShareAmount else (targetShareAmount - curShare)
+        val countDelta = if (wasExcluded) 1L else 0L
+
+        tx.update(
+          cmRef,
+          mapOf(
+            "shareAmount" to targetShareAmount,
+            "remainingAmount" to newRemaining,
+            "paymentStatus" to newStatus,
+            "addedByUid" to uid,
+            "addedByName" to safeActor,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        tx.update(
+          caseRef,
+          mapOf(
+            "totalSharesAmount" to (curTotalShares + shareDelta).coerceAtLeast(0L),
+            "includedCount" to (curCount + countDelta).coerceAtLeast(0L),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+
+        val logRef = db.collection("audit_logs").document()
+        tx.set(
+          logRef,
+          mapOf(
+            "tribeId" to diyahCase.tribeId,
+            "ownerUid" to diyahCase.ownerUid,
+            "staffUids" to diyahCase.staffUids,
+            "actorUid" to uid,
+            "actorName" to safeActor,
+            "actionType" to "MEMBER_STATUS_RESTORE",
+            "entityType" to "CASE_MEMBER",
+            "entityId" to caseMember.id,
+            "summary" to "إعادة شمول/تفعيل ${caseMember.memberName} في ${diyahCase.title}",
+            "oldValue" to curStatus,
+            "newValue" to "$newStatus | الحصة: ${ClanFormatters.formatIqd(targetShareAmount)}",
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }.await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
   suspend fun updateCaseMemberShare(
     diyahCase: DiyahCase,
     caseMember: CaseMember,
@@ -1219,12 +1606,16 @@ class DiwanRepository(
         val currentShare = cmSnap.getLong("shareAmount") ?: 0L
         val currentPaid = cmSnap.getLong("paidAmount") ?: 0L
         val currentStatus = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
+        require(currentStatus != PaymentStatus.NOT_INCLUDED.name) {
+          "هذا الفرد غير مشمول بالدية حالياً. أعد شموله أولاً لتعديل حصته."
+        }
         val currentTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
 
         val newRemaining = if (currentStatus == PaymentStatus.EXEMPTED.name) 0L else (newShareAmount - currentPaid)
         val newStatus = when {
           currentStatus == PaymentStatus.EXEMPTED.name -> PaymentStatus.EXEMPTED.name
           newRemaining == 0L -> PaymentStatus.COMPLETED.name
+          currentStatus == PaymentStatus.REFUSED.name -> PaymentStatus.REFUSED.name
           currentPaid > 0L -> PaymentStatus.PARTIAL.name
           else -> PaymentStatus.UNPAID.name
         }
@@ -1303,6 +1694,7 @@ class DiwanRepository(
         val currentPaid = cmSnap.getLong("paidAmount") ?: 0L
         val status = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
         require(status != PaymentStatus.EXEMPTED.name) { "هذا الفرد معفى إدارياً من هذه الدية." }
+        require(status != PaymentStatus.NOT_INCLUDED.name) { "هذا الفرد غير مشمول بهذه الدية." }
         require(currentPaid + amount <= share) {
           "مجموع المدفوعات (${ClanFormatters.formatIqd(currentPaid + amount)}) يتجاوز الحصة المستحقة (${ClanFormatters.formatIqd(share)})."
         }
@@ -1412,9 +1804,11 @@ class DiwanRepository(
 
         val reversalAmount = -originalPayment.amount
         val newPaid = (currentPaid + reversalAmount).coerceAtLeast(0L)
-        val newRemaining = if (status == PaymentStatus.EXEMPTED.name) 0L else (share - newPaid)
+        val keepZeroRemaining = status == PaymentStatus.EXEMPTED.name || status == PaymentStatus.NOT_INCLUDED.name
+        val newRemaining = if (keepZeroRemaining) 0L else (share - newPaid)
         val newStatus = when {
           status == PaymentStatus.EXEMPTED.name -> PaymentStatus.EXEMPTED.name
+          status == PaymentStatus.NOT_INCLUDED.name -> PaymentStatus.NOT_INCLUDED.name
           newPaid == 0L -> PaymentStatus.UNPAID.name
           newRemaining == 0L -> PaymentStatus.COMPLETED.name
           else -> PaymentStatus.PARTIAL.name
@@ -1497,11 +1891,14 @@ class DiwanRepository(
     caseMember: CaseMember,
     actorName: String,
     reason: String,
+    approvedBy: String? = null,
   ): Result<Unit> {
     val path = "case_members/${caseMember.id}"
     return try {
       val uid = requireUserId()
       require(reason.trim().length in 2..500) { "يرجى توثيق سبب الإعفاء الإداري." }
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+      val safeApprover = approvedBy?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: safeActor
       val batch = db.batch()
       batch.update(
         db.collection("case_members").document(caseMember.id),
@@ -1509,15 +1906,16 @@ class DiwanRepository(
           "remainingAmount" to 0L,
           "paymentStatus" to PaymentStatus.EXEMPTED.name,
           "exemptionReason" to reason.trim().take(500),
+          "exemptionApprovedBy" to safeApprover,
           "updatedAt" to FieldValue.serverTimestamp(),
         )
       )
       appendAuditLogToBatch(
-        batch, diyahCase.tribeId, diyahCase.ownerUid, diyahCase.staffUids, uid, actorName,
+        batch, diyahCase.tribeId, diyahCase.ownerUid, diyahCase.staffUids, uid, safeActor,
         "MEMBER_EXEMPT", "CASE_MEMBER", caseMember.id,
         "إعفاء ${caseMember.memberName} من المتبقي في ${diyahCase.title}",
         oldValue = caseMember.paymentStatus,
-        newValue = "EXEMPTED: ${reason.trim()}"
+        newValue = "EXEMPTED: ${reason.trim()} (اعتماد: $safeApprover)"
       )
       batch.commit().await()
       Result.success(Unit)

@@ -1148,3 +1148,132 @@ test("Only platform owner can invite new Sheikhs and each Sheikh gets an isolate
   await assertFails(newSheikhDb.collection("branches").doc("branch_nasir_1").get());
 });
 
+test("Diyah participant classifications (REFUSED, NOT_INCLUDED, EXEMPTED) enforce math and permissions", async () => {
+  await seedSheikhAndTribe();
+  const now = tsPast(3000);
+  const sheikhDb = testEnv.authenticatedContext(SHEIKH_UID, {
+    email: SHEIKH_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const staffDb = testEnv.authenticatedContext(STAFF_UID, {
+    email: STAFF_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  // Seed staff profile with ONLY payment permission (cannot manage cases)
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users_profiles").doc(STAFF_UID).set({
+      uid: STAFF_UID,
+      ownerUid: SHEIKH_UID,
+      tribeId: TRIBE_ID,
+      email: STAFF_EMAIL,
+      displayName: "أمين الصندوق",
+      role: "ADMIN_STAFF",
+      status: "ACTIVE",
+      canManageMembers: false,
+      canManageCases: false,
+      canRecordPayments: true,
+      canViewReports: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("cases").doc("case_diyah_1").set({
+      tribeId: TRIBE_ID,
+      ownerUid: SHEIKH_UID,
+      staffUids: [SHEIKH_UID, STAFF_UID],
+      referenceNumber: "DY-2026-010",
+      title: "دية صلح",
+      targetAmount: 1000000,
+      totalSharesAmount: 1000000,
+      totalCollectedAmount: 250000,
+      includedCount: 1,
+      status: "OPEN",
+      demoData: false,
+      createdByUid: SHEIKH_UID,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.collection("case_members").doc("cm_diyah_1").set({
+      tribeId: TRIBE_ID,
+      caseId: "case_diyah_1",
+      memberId: "member_1",
+      branchId: "branch_1",
+      familyId: "family_1",
+      ownerUid: SHEIKH_UID,
+      staffUids: [SHEIKH_UID, STAFF_UID],
+      memberName: "حيدر جاسم محمد",
+      branchName: "فخذ البو سالم",
+      familyName: "عائلة الحاج جاسم",
+      shareAmount: 1000000,
+      paidAmount: 250000,
+      remainingAmount: 750000,
+      paymentStatus: "PARTIAL",
+      demoData: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  // 1. Payment-only staff CANNOT mark a member REFUSED or NOT_INCLUDED
+  await assertFails(
+    staffDb.collection("case_members").doc("cm_diyah_1").update({
+      paymentStatus: "REFUSED",
+      refusalReason: "رفض غير مصرح",
+      updatedAt: tsPast(500),
+    })
+  );
+
+  // 2. Sheikh CAN mark member REFUSED while keeping remainingAmount = shareAmount - paidAmount
+  await assertSucceeds(
+    sheikhDb.collection("case_members").doc("cm_diyah_1").update({
+      paymentStatus: "REFUSED",
+      refusalReason: "امتنع عن السداد",
+      refusalNotes: "تم التواصل هاتفياً",
+      updatedAt: tsPast(450),
+    })
+  );
+
+  // 3. Payment-only staff CAN still record a partial/full payment on a REFUSED member
+  await assertSucceeds(
+    staffDb.collection("case_members").doc("cm_diyah_1").update({
+      paidAmount: 500000,
+      remainingAmount: 500000,
+      paymentStatus: "PARTIAL",
+      updatedAt: tsPast(400),
+    })
+  );
+
+  // 4. NOT_INCLUDED requires remainingAmount == 0 while preserving prior paidAmount
+  await assertFails(
+    sheikhDb.collection("case_members").doc("cm_diyah_1").update({
+      paymentStatus: "NOT_INCLUDED",
+      remainingAmount: 500000, // invalid: NOT_INCLUDED must have remainingAmount == 0
+      updatedAt: tsPast(350),
+    })
+  );
+  await assertSucceeds(
+    sheikhDb.collection("case_members").doc("cm_diyah_1").update({
+      paymentStatus: "NOT_INCLUDED",
+      shareAmount: 500000,
+      remainingAmount: 0,
+      exclusionReason: "تبين عدم شموله",
+      excludedByUid: SHEIKH_UID,
+      excludedByName: "الشيخ",
+      updatedAt: tsPast(300),
+    })
+  );
+
+  // 5. Sheikh can restore and exempt with exemptionApprovedBy
+  await assertSucceeds(
+    sheikhDb.collection("case_members").doc("cm_diyah_1").update({
+      paymentStatus: "EXEMPTED",
+      shareAmount: 1000000,
+      remainingAmount: 0,
+      exemptionReason: "ظرف قاهر",
+      exemptionApprovedBy: "مجلس الشيوخ",
+      updatedAt: tsPast(200),
+    })
+  );
+});
+

@@ -21,6 +21,8 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Contacts
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WorkspacePremium
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.DiwanCard
 import com.example.ui.components.MinimalPill
+import com.example.ui.components.SectionHeader
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
 import com.example.ui.theme.StatusUnpaidText
@@ -59,6 +62,7 @@ import com.example.viewmodel.DiwanWorkspaceData
 @Composable
 fun MoreScreen(
   data: DiwanWorkspaceData,
+  showTopBar: Boolean = false,
   onBack: () -> Unit,
   onOpenDirectory: () -> Unit,
   onOpenReports: () -> Unit,
@@ -70,33 +74,13 @@ fun MoreScreen(
 ) {
   val profile = data.profile
   var showSignOutConfirm by remember { mutableStateOf(false) }
+  var advancedExpanded by remember { mutableStateOf(true) }
 
-  Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
-    topBar = {
-      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-        TopAppBar(
-          title = { Text("الإدارة والحساب", fontWeight = FontWeight.Bold) },
-          navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("more_back")) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-            }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-          ),
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      }
-    },
-  ) { innerPadding ->
+  val listBody: @Composable (Modifier) -> Unit = { bodyModifier ->
     LazyColumn(
-      modifier = Modifier
+      modifier = bodyModifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
-        .padding(innerPadding),
+        .background(MaterialTheme.colorScheme.background),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -129,13 +113,7 @@ fun MoreScreen(
       }
 
       item {
-        MoreActionTile(
-          icon = Icons.Outlined.Contacts,
-          title = "دليل أرقام التواصل",
-          subtitle = "الوصول السريع لهواتف أفراد العشيرة والاتصال والنسخ",
-          testTag = "more_directory_tile",
-          onClick = onOpenDirectory,
-        )
+        SectionHeader(title = "التقارير والتواصل")
       }
 
       if (profile?.effectiveCanViewReports == true) {
@@ -152,46 +130,89 @@ fun MoreScreen(
 
       item {
         MoreActionTile(
-          icon = Icons.Outlined.History,
-          title = "سجل العمليات والتدقيق",
-          subtitle = "متابعة جميع التعديلات والمدفوعات وعكس العمليات",
-          testTag = "more_audit_tile",
-          onClick = onOpenAuditLogs,
+          icon = Icons.Outlined.Contacts,
+          title = "دليل أرقام التواصل",
+          subtitle = "الوصول السريع لهواتف أفراد العشيرة والاتصال المباشر",
+          testTag = "more_directory_tile",
+          onClick = onOpenDirectory,
         )
-      }
-
-      if (profile?.isSheikhRole == true) {
-        item {
-          MoreActionTile(
-            icon = Icons.Outlined.AdminPanelSettings,
-            title = "فريق الإدارة والصلاحيات",
-            subtitle = "دعوة موظفي الإدارة وتخصيص صلاحياتهم",
-            testTag = "more_team_tile",
-            onClick = onOpenTeamManagement,
-          )
-        }
-      }
-
-      if (data.isPlatformOwner) {
-        item {
-          MoreActionTile(
-            icon = Icons.Outlined.WorkspacePremium,
-            title = "إدارة الشيوخ والعشائر (خاص بك)",
-            subtitle = "نافذة حصرية لدعوة شيوخ جدد وإنشاء عشائر مستقلة",
-            testTag = "more_platform_sheikhs_tile",
-            onClick = onOpenPlatformSheikhs,
-          )
-        }
       }
 
       item {
-        MoreActionTile(
-          icon = Icons.Outlined.Settings,
-          title = "الإعدادات والنسخ الاحتياطي",
-          subtitle = "سن البلوغ، الخصوصية، التصدير والاستعادة اليدوية، والبيانات التجريبية",
-          testTag = "more_settings_tile",
-          onClick = onOpenSettingsBackup,
-        )
+        Spacer(Modifier.height(4.dp))
+        Surface(
+          onClick = { advancedExpanded = !advancedExpanded },
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier.fillMaxWidth().testTag("more_advanced_toggle"),
+        ) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = "القسم المتقدم والإدارة",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Icon(
+              imageVector = if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+              contentDescription = if (advancedExpanded) "إخفاء" else "عرض",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      if (advancedExpanded) {
+        item {
+          MoreActionTile(
+            icon = Icons.Outlined.History,
+            title = "سجل العمليات والتدقيق",
+            subtitle = "تتبع الإضافات والاستبعادات والمدفوعات وعكس العمليات",
+            testTag = "more_audit_tile",
+            onClick = onOpenAuditLogs,
+          )
+        }
+
+        if (profile?.isSheikhRole == true) {
+          item {
+            MoreActionTile(
+              icon = Icons.Outlined.AdminPanelSettings,
+              title = "فريق الإدارة والصلاحيات",
+              subtitle = "دعوة موظفي الإدارة وتخصيص صلاحياتهم",
+              testTag = "more_team_tile",
+              onClick = onOpenTeamManagement,
+            )
+          }
+        }
+
+        if (data.isPlatformOwner) {
+          item {
+            MoreActionTile(
+              icon = Icons.Outlined.WorkspacePremium,
+              title = "إدارة الشيوخ والعشائر (خاص بك)",
+              subtitle = "نافذة حصرية لدعوة شيوخ جدد وإنشاء دواوين مستقلة",
+              testTag = "more_platform_sheikhs_tile",
+              onClick = onOpenPlatformSheikhs,
+            )
+          }
+        }
+
+        item {
+          MoreActionTile(
+            icon = Icons.Outlined.Settings,
+            title = "الإعدادات والنسخ الاحتياطي",
+            subtitle = "سن البلوغ، الخصوصية، التصدير والاستعادة اليدوية، والبيانات التجريبية",
+            testTag = "more_settings_tile",
+            onClick = onOpenSettingsBackup,
+          )
+        }
       }
 
       item {
@@ -210,6 +231,34 @@ fun MoreScreen(
         }
       }
     }
+  }
+
+  if (showTopBar) {
+    Scaffold(
+      containerColor = MaterialTheme.colorScheme.background,
+      topBar = {
+        Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+          TopAppBar(
+            title = { Text("الإدارة والحساب", fontWeight = FontWeight.Bold) },
+            navigationIcon = {
+              IconButton(onClick = onBack, modifier = Modifier.testTag("more_back")) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
+              }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+              containerColor = MaterialTheme.colorScheme.surface,
+              titleContentColor = MaterialTheme.colorScheme.onSurface,
+              navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+      },
+    ) { innerPadding ->
+      listBody(Modifier.padding(innerPadding))
+    }
+  } else {
+    listBody(Modifier)
   }
 
   if (showSignOutConfirm) {

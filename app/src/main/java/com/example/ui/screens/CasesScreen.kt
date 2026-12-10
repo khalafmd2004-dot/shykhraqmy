@@ -111,11 +111,10 @@ fun CasesScreen(
         } else {
           items(filteredCases, key = { it.id }) { c ->
             val caseMembers = data.caseMembers.filter { it.caseId == c.id }
-            val collected = caseMembers.sumOf { it.paidAmount }
-            val remaining = caseMembers.sumOf {
-              if (it.statusEnum.name == "EXEMPTED") 0L else it.remainingAmount
-            }
-            val denominator = if (c.totalSharesAmount > 0L) c.totalSharesAmount else c.targetAmount
+            val summary = com.example.util.DiyahMath.summarizeCase(c, caseMembers)
+            val collected = summary.totalCollectedAmount
+            val remaining = summary.totalRemainingAmount
+            val denominator = if (summary.totalSharesAmount > 0L) summary.totalSharesAmount else c.targetAmount
             val progress = if (denominator > 0L) {
               (collected.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
             } else 0f
@@ -133,7 +132,7 @@ fun CasesScreen(
                   Text(c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                   Spacer(Modifier.height(2.dp))
                   Text(
-                    "${c.referenceNumber} • ${ClanFormatters.formatTimestamp(c.createdAt)} • ${c.includedCount} فرد",
+                    "${c.referenceNumber} • ${ClanFormatters.formatTimestamp(c.createdAt)} • ${summary.includedCount} مشمول",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )

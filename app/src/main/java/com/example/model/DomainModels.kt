@@ -68,7 +68,15 @@ enum class PaymentStatus(val arabicLabel: String) {
   UNPAID("غير مدفوع"),
   PARTIAL("جزئي"),
   COMPLETED("مكتمل"),
-  EXEMPTED("معفى");
+  REFUSED("ممتنع عن الدفع"),
+  EXEMPTED("معفى"),
+  NOT_INCLUDED("غير مشمول بالدية");
+
+  val isIncludedInDiyah: Boolean
+    get() = this != NOT_INCLUDED
+
+  val isLateUnpaid: Boolean
+    get() = this == UNPAID || this == PARTIAL
 
   companion object {
     fun fromRaw(raw: String?): PaymentStatus =
@@ -270,11 +278,24 @@ data class CaseMember(
   val remainingAmount: Long = 0L,
   val paymentStatus: String = PaymentStatus.UNPAID.name,
   val exemptionReason: String? = null,
+  val exemptionApprovedBy: String? = null,
+  val refusalReason: String? = null,
+  val refusalNotes: String? = null,
+  val exclusionReason: String? = null,
+  val addedByUid: String? = null,
+  val addedByName: String? = null,
+  val excludedByUid: String? = null,
+  val excludedByName: String? = null,
   val demoData: Boolean = false,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
   val statusEnum: PaymentStatus get() = PaymentStatus.fromRaw(paymentStatus)
+  val isExcluded: Boolean get() = statusEnum == PaymentStatus.NOT_INCLUDED
+  val isIncludedInDiyah: Boolean get() = statusEnum.isIncludedInDiyah
+  val effectiveShareForTotals: Long get() = if (isExcluded) 0L else shareAmount
+  val effectiveRemainingForTotals: Long
+    get() = if (statusEnum == PaymentStatus.EXEMPTED || isExcluded) 0L else remainingAmount
 }
 
 @Keep
