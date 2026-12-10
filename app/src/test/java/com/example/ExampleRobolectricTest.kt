@@ -116,4 +116,77 @@ class ExampleRobolectricTest {
     composeRule.onNodeWithText("نسبة التحصيل الإجمالية").assertIsDisplayed()
     composeRule.onNodeWithText("60.0%").assertIsDisplayed()
   }
+
+  @Test
+  fun `platform sheikhs screen is locked for non-owner sheikhs`() {
+    val nonOwnerData = DiwanWorkspaceData(
+      profile = UserProfile(
+        id = "uid-2",
+        uid = "uid-2",
+        email = "other.sheikh@gmail.com",
+        displayName = "الشيخ أحمد",
+        role = UserRole.SHEIKH.name,
+        status = UserStatus.ACTIVE.name,
+      ),
+      isPlatformOwner = false,
+    )
+
+    composeRule.setContent {
+      AlSheikhTheme(darkTheme = false) {
+        com.example.ui.screens.PlatformSheikhsScreen(
+          data = nonOwnerData,
+          isBusy = false,
+          onCreateSheikhInvite = { _, _, _ -> },
+          onRevokeInvite = {},
+          onToggleSheikhStatus = { _, _ -> },
+          onBack = {},
+        )
+      }
+    }
+
+    composeRule.onNodeWithText("نافذة حصرية لمالك التطبيق").assertIsDisplayed()
+  }
+
+  @Test
+  fun `platform sheikhs screen shows exclusive controls and invite dialog for owner`() {
+    val ownerData = DiwanWorkspaceData(
+      profile = UserProfile(
+        id = "uid-1",
+        uid = "uid-1",
+        email = "khalafkdp@gmail.com",
+        displayName = "الشيخ خلف",
+        role = UserRole.SHEIKH.name,
+        status = UserStatus.ACTIVE.name,
+      ),
+      isPlatformOwner = true,
+      teamInvites = listOf(
+        com.example.model.StaffInvite(
+          id = "inv_1",
+          tribeId = "tribe_1",
+          tribeName = "ديوان عشيرة البو ناصر",
+          email = "nasir@gmail.com",
+          staffName = "الشيخ خالد",
+          role = UserRole.SHEIKH.name,
+        )
+      ),
+    )
+
+    composeRule.setContent {
+      AlSheikhTheme(darkTheme = false) {
+        com.example.ui.screens.PlatformSheikhsScreen(
+          data = ownerData,
+          isBusy = false,
+          onCreateSheikhInvite = { _, _, _ -> },
+          onRevokeInvite = {},
+          onToggleSheikhStatus = { _, _ -> },
+          onBack = {},
+        )
+      }
+    }
+
+    composeRule.onNodeWithText("بوابة تأسيس دواوين الشيوخ").assertIsDisplayed()
+    composeRule.onNodeWithTag("invite_sheikh_primary_button").assertIsDisplayed()
+    composeRule.onNode(hasScrollAction()).performScrollToNode(hasText("ديوان عشيرة البو ناصر"))
+    composeRule.onNodeWithText("ديوان عشيرة البو ناصر").assertIsDisplayed()
+  }
 }

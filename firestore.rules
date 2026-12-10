@@ -128,9 +128,16 @@ service cloud.firestore {
     function isValidInvite(data) {
       return isValidId(data.ownerUid) &&
         isValidId(data.tribeId) &&
+        (!('tribeName' in data) || (data.tribeName is string && data.tribeName.size() >= 1 && data.tribeName.size() <= 120)) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
         data.staffName is string && data.staffName.size() >= 1 && data.staffName.size() <= 100 &&
-        data.role == 'ADMIN_STAFF' &&
+        data.role in ['ADMIN_STAFF', 'SHEIKH'] &&
+        (data.role == 'ADMIN_STAFF' || (
+          data.canManageMembers == true &&
+          data.canManageCases == true &&
+          data.canRecordPayments == true &&
+          data.canViewReports == true
+        )) &&
         data.status in ['PENDING', 'ACCEPTED', 'REVOKED'] &&
         data.canManageMembers is bool &&
         data.canManageCases is bool &&
@@ -275,12 +282,25 @@ service cloud.firestore {
         (resource != null && ((isAuthorizedOnDoc(existing()) && isActiveUser()) || isBootstrappedSheikh()))
       );
       allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
-      allow create: if isSignedIn() && isValidId(tribeId) && tribeId == 'diwan_main' &&
-        !exists(/databases/$(database)/documents/tribes/diwan_main) &&
+      allow create: if isSignedIn() && isValidId(tribeId) &&
+        !exists(/databases/$(database)/documents/tribes/$(tribeId)) &&
         isValidTribe(incoming()) &&
-        isBootstrappedSheikh() && incoming().ownerUid == request.auth.uid &&
+        incoming().ownerUid == request.auth.uid &&
         incoming().keys().hasAll(['name', 'description', 'ownerUid', 'staffUids', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['name', 'description', 'ownerUid', 'staffUids', 'createdAt', 'updatedAt']);
+        incoming().keys().hasOnly(['name', 'description', 'ownerUid', 'staffUids', 'createdAt', 'updatedAt']) &&
+        (
+          (tribeId == 'diwan_main' && isBootstrappedSheikh()) ||
+          (hasVerifiedEmail() &&
+           tribeId != 'diwan_main' &&
+           incoming().staffUids == [request.auth.uid] &&
+           exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'PENDING' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.role == 'SHEIKH' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.email == normalizedEmail() &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == tribeId &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'ACCEPTED' &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.acceptedByUid == request.auth.uid)
+        );
       allow update: if isSignedIn() && isValidId(tribeId) && isValidTribe(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         (
@@ -309,11 +329,26 @@ service cloud.firestore {
         (resource != null && ((isAuthorizedOnDoc(existing()) && isActiveUser()) || isBootstrappedSheikh()))
       );
       allow list: if isAuthorizedOnDoc(existing()) || isOneTimeTransferFromOldOwner(existing());
-      allow create: if isSignedIn() && isValidId(settingId) && settingId == 'diwan_main' &&
+      allow create: if isSignedIn() && isValidId(settingId) &&
+        !exists(/databases/$(database)/documents/app_settings/$(settingId)) &&
         isValidAppSettings(incoming()) &&
-        isBootstrappedSheikh() && incoming().ownerUid == request.auth.uid &&
+        incoming().tribeId == settingId &&
+        incoming().ownerUid == request.auth.uid &&
         incoming().keys().hasAll(['tribeId', 'ownerUid', 'staffUids', 'adultAgeThreshold', 'currencyCode', 'privacyPolicyText', 'retentionPolicyDays', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['tribeId', 'ownerUid', 'staffUids', 'adultAgeThreshold', 'currencyCode', 'privacyPolicyText', 'retentionPolicyDays', 'createdAt', 'updatedAt']);
+        incoming().keys().hasOnly(['tribeId', 'ownerUid', 'staffUids', 'adultAgeThreshold', 'currencyCode', 'privacyPolicyText', 'retentionPolicyDays', 'createdAt', 'updatedAt']) &&
+        (
+          (settingId == 'diwan_main' && isBootstrappedSheikh()) ||
+          (hasVerifiedEmail() &&
+           settingId != 'diwan_main' &&
+           incoming().staffUids == [request.auth.uid] &&
+           exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'PENDING' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.role == 'SHEIKH' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.email == normalizedEmail() &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == settingId &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'ACCEPTED' &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.acceptedByUid == request.auth.uid)
+        );
       allow update: if isSignedIn() && isValidId(settingId) && isValidAppSettings(incoming()) &&
         incoming().tribeId == existing().tribeId &&
         incoming().createdAt == existing().createdAt &&
@@ -341,9 +376,11 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(userId) && (
         request.auth.uid == userId ||
         (isSheikh() && existing().ownerUid == request.auth.uid) ||
+        (isBootstrappedSheikh() && (resource == null || existing().role == 'SHEIKH')) ||
         isOneTimeTransferFromOldOwner(existing())
       );
       allow list: if (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        (isBootstrappedSheikh() && existing().role == 'SHEIKH') ||
         isOneTimeTransferFromOldOwner(existing());
 
       allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId &&
@@ -361,13 +398,29 @@ service cloud.firestore {
            incoming().email == normalizedEmail() &&
            exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'PENDING' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.role == 'ADMIN_STAFF' &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.email == normalizedEmail() &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.ownerUid == incoming().ownerUid &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == incoming().tribeId &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canManageMembers == incoming().canManageMembers &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canManageCases == incoming().canManageCases &&
            get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canRecordPayments == incoming().canRecordPayments &&
-           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canViewReports == incoming().canViewReports)
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.canViewReports == incoming().canViewReports) ||
+          (hasVerifiedEmail() &&
+           incoming().role == 'SHEIKH' && incoming().status == 'ACTIVE' &&
+           incoming().email == normalizedEmail() &&
+           incoming().ownerUid == request.auth.uid &&
+           incoming().tribeId != 'diwan_main' &&
+           incoming().canManageMembers == true && incoming().canManageCases == true &&
+           incoming().canRecordPayments == true && incoming().canViewReports == true &&
+           exists(/databases/$(database)/documents/invites/$(emailInviteId())) &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'PENDING' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.role == 'SHEIKH' &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.email == normalizedEmail() &&
+           get(/databases/$(database)/documents/invites/$(emailInviteId())).data.tribeId == incoming().tribeId &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.status == 'ACCEPTED' &&
+           getAfter(/databases/$(database)/documents/invites/$(emailInviteId())).data.acceptedByUid == request.auth.uid &&
+           existsAfter(/databases/$(database)/documents/tribes/$(incoming().tribeId)))
         );
 
       allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) &&
@@ -380,6 +433,17 @@ service cloud.firestore {
            incoming().role == existing().role &&
            incoming().email == existing().email &&
            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+          (isBootstrappedSheikh() && userId != request.auth.uid &&
+           existing().role == 'SHEIKH' &&
+           incoming().ownerUid == existing().ownerUid &&
+           incoming().role == existing().role &&
+           incoming().email == existing().email &&
+           incoming().displayName == existing().displayName &&
+           incoming().canManageMembers == existing().canManageMembers &&
+           incoming().canManageCases == existing().canManageCases &&
+           incoming().canRecordPayments == existing().canRecordPayments &&
+           incoming().canViewReports == existing().canViewReports &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           (request.auth.uid == userId &&
            incoming().ownerUid == existing().ownerUid &&
            incoming().role == existing().role &&
@@ -442,24 +506,39 @@ service cloud.firestore {
       );
 
       allow create: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) &&
-        isSheikh() && incoming().ownerUid == request.auth.uid &&
+        incoming().ownerUid == request.auth.uid &&
         incoming().status == 'PENDING' &&
+        (
+          (isSheikh() && incoming().role == 'ADMIN_STAFF') ||
+          (isBootstrappedSheikh() && incoming().role == 'SHEIKH' && incoming().tribeId != 'diwan_main')
+        ) &&
         incoming().keys().hasAll(['ownerUid', 'tribeId', 'email', 'staffName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['ownerUid', 'tribeId', 'email', 'staffName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'acceptedByUid', 'createdAt', 'updatedAt']);
+        incoming().keys().hasOnly(['ownerUid', 'tribeId', 'tribeName', 'email', 'staffName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'acceptedByUid', 'createdAt', 'updatedAt']);
 
       allow update: if isSignedIn() && isValidId(inviteId) && isValidInvite(incoming()) &&
-        incoming().tribeId == existing().tribeId &&
         incoming().email == existing().email &&
         incoming().createdAt == existing().createdAt &&
         (
           (isSheikh() && existing().ownerUid == request.auth.uid &&
            incoming().ownerUid == existing().ownerUid &&
-           incoming().diff(existing()).affectedKeys().hasOnly(['staffName', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+           incoming().tribeId == existing().tribeId &&
+           incoming().role == existing().role &&
+           (incoming().role == 'ADMIN_STAFF' || isBootstrappedSheikh()) &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['tribeName', 'staffName', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
+          (isBootstrappedSheikh() && existing().ownerUid == request.auth.uid &&
+           existing().status != 'ACCEPTED' &&
+           incoming().ownerUid == existing().ownerUid &&
+           (incoming().role == 'ADMIN_STAFF' || incoming().tribeId != 'diwan_main') &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['tribeId', 'tribeName', 'staffName', 'role', 'status', 'canManageMembers', 'canManageCases', 'canRecordPayments', 'canViewReports', 'updatedAt'])) ||
           (hasVerifiedEmail() && existing().email == normalizedEmail() && existing().status == 'PENDING' &&
            incoming().ownerUid == existing().ownerUid &&
+           incoming().tribeId == existing().tribeId &&
+           incoming().role == existing().role &&
            incoming().status == 'ACCEPTED' && incoming().acceptedByUid == request.auth.uid &&
            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt'])) ||
           (isOneTimeTransferFromOldOwner(existing()) &&
+           incoming().tribeId == existing().tribeId &&
+           incoming().role == existing().role &&
            incoming().ownerUid == request.auth.uid &&
            incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt']))
         );

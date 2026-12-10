@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -117,6 +118,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DirectoryScreen
 import com.example.ui.screens.MemberProfileScreen
 import com.example.ui.screens.MoreScreen
+import com.example.ui.screens.PlatformSheikhsScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsBackupScreen
 import com.example.ui.screens.TeamManagementScreen
@@ -141,6 +143,7 @@ object DiwanRoutes {
   const val CREATE_CASE = "create_case"
   const val AUDIT_LOGS = "audit_logs"
   const val TEAM = "team"
+  const val PLATFORM_SHEIKHS = "platform_sheikhs"
   const val SETTINGS = "settings"
 }
 
@@ -496,6 +499,35 @@ private fun AuthenticatedShell(
                   }
                 },
                 actions = {
+                  if (data.isPlatformOwner) {
+                    androidx.compose.material3.Surface(
+                      onClick = { navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS) },
+                      shape = RoundedCornerShape(999.dp),
+                      color = com.example.ui.theme.GoldSoftBg,
+                      modifier = Modifier
+                        .padding(end = 4.dp)
+                        .testTag("topbar_platform_sheikhs_button"),
+                    ) {
+                      Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                      ) {
+                        Icon(
+                          Icons.Outlined.WorkspacePremium,
+                          contentDescription = "إدارة الشيوخ والعشائر",
+                          tint = com.example.ui.theme.GoldDeepText,
+                          modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                          text = "الشيوخ",
+                          style = MaterialTheme.typography.labelMedium,
+                          fontWeight = FontWeight.Bold,
+                          color = com.example.ui.theme.GoldDeepText,
+                        )
+                      }
+                    }
+                  }
                   IconButton(
                     onClick = { showGlobalSearch = true },
                     modifier = Modifier.testTag("topbar_search_button"),
@@ -555,6 +587,28 @@ private fun AuthenticatedShell(
                           onClick = {
                             showAdminMenu = false
                             navController.navigate(DiwanRoutes.TEAM)
+                          },
+                        )
+                      }
+                      if (data.isPlatformOwner) {
+                        DropdownMenuItem(
+                          text = {
+                            Text(
+                              "إدارة الشيوخ والعشائر (حصري)",
+                              color = com.example.ui.theme.GoldDeepText,
+                              fontWeight = FontWeight.Bold,
+                            )
+                          },
+                          leadingIcon = {
+                            Icon(
+                              Icons.Outlined.WorkspacePremium,
+                              contentDescription = null,
+                              tint = com.example.ui.theme.GoldDeepText,
+                            )
+                          },
+                          onClick = {
+                            showAdminMenu = false
+                            navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS)
                           },
                         )
                       }
@@ -761,6 +815,7 @@ private fun AuthenticatedShell(
                   onOpenReports = { navigateTop(DiwanRoutes.REPORTS) },
                   onOpenAuditLogs = { navController.navigate(DiwanRoutes.AUDIT_LOGS) },
                   onOpenTeamManagement = { navController.navigate(DiwanRoutes.TEAM) },
+                  onOpenPlatformSheikhs = { navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS) },
                   onOpenSettingsBackup = { navController.navigate(DiwanRoutes.SETTINGS) },
                   onSignOut = onSignOut,
                 )
@@ -823,6 +878,23 @@ private fun AuthenticatedShell(
                   data = data,
                   viewModel = viewModel,
                   isBusy = isBusy,
+                  onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable(DiwanRoutes.PLATFORM_SHEIKHS) {
+                PlatformSheikhsScreen(
+                  data = data,
+                  isBusy = isBusy,
+                  onCreateSheikhInvite = { email, sheikhName, tribeName ->
+                    viewModel.createSheikhInvite(data, email, sheikhName, tribeName)
+                  },
+                  onRevokeInvite = { inv ->
+                    viewModel.revokeInvite(data, inv)
+                  },
+                  onToggleSheikhStatus = { target, active ->
+                    viewModel.updateSheikhStatus(data, target, active)
+                  },
                   onBack = { navController.popBackStack() },
                 )
               }

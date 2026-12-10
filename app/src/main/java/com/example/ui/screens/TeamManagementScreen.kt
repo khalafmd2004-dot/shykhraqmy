@@ -228,7 +228,7 @@ fun TeamManagementScreen(
         }
       }
 
-      val pendingInvites = data.teamInvites.filter { it.status == InviteStatus.PENDING.name }
+      val pendingInvites = data.staffInvites.filter { it.status == InviteStatus.PENDING.name }
       if (pendingInvites.isNotEmpty()) {
         item {
           SectionHeader(title = "الدعوات المعلقة (${pendingInvites.size})")

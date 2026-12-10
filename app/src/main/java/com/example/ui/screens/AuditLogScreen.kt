@@ -243,5 +243,7 @@ private fun translateActionType(raw: String): String = when (raw) {
   "DEMO_CLEAR", "CLEAR_DEMO" -> "حذف بيانات تجريبية"
   "BACKUP_RESTORE" -> "استعادة نسخة احتياطية"
   "SHEIKH_TRANSFER" -> "نقل صلاحيات الشيخ والملكية"
+  "SHEIKH_INVITE_CREATE" -> "دعوة شيخ وتأسيس ديوان"
+  "SHEIKH_STATUS_UPDATE" -> "تعديل حالة حساب شيخ"
   else -> raw
 }

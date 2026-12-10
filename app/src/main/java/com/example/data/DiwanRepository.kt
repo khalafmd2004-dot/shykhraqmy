@@ -52,6 +52,9 @@ class DiwanRepository(
   companion object {
     const val BOOTSTRAPPED_SHEIKH_EMAIL = "khalafkdp@gmail.com"
     const val DEFAULT_TRIBE_ID = "diwan_main"
+
+    fun isPlatformOwnerEmail(email: String?): Boolean =
+      email?.trim()?.lowercase(Locale.ROOT) == BOOTSTRAPPED_SHEIKH_EMAIL
   }
 
   private fun requireUserId(): String {
@@ -156,6 +159,15 @@ class DiwanRepository(
       .whereEqualTo("ownerUid", ownerUid)
       .safeSnapshots("invites", currentUid) { snap ->
         snap.toObjects(StaffInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+      }
+  }
+
+  fun observePlatformSheikhProfiles(currentUid: String): Flow<List<UserProfile>> {
+    if (currentUid.isBlank()) return flow { emit(emptyList()) }
+    return db.collection("users_profiles")
+      .whereEqualTo("role", UserRole.SHEIKH.name)
+      .safeSnapshots("users_profiles", currentUid) { snap ->
+        snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
       }
   }
 
@@ -585,53 +597,113 @@ class DiwanRepository(
     val path = "users_profiles/${auth.currentUser?.uid ?: ""}"
     return try {
       val uid = requireUserId()
-      val safeName = displayName.trim().ifBlank { invite.staffName }.take(100)
+      val normalizedInviteEmail = invite.email.trim().lowercase(Locale.ROOT)
       val batch = db.batch()
       val profileRef = db.collection("users_profiles").document(uid)
       val inviteRef = db.collection("invites").document(invite.id)
       val tribeRef = db.collection("tribes").document(invite.tribeId)
       val settingsRef = db.collection("app_settings").document(invite.tribeId)
 
-      batch.set(
-        profileRef,
-        mapOf(
-          "uid" to uid,
-          "ownerUid" to invite.ownerUid,
-          "tribeId" to invite.tribeId,
-          "email" to invite.email.trim().lowercase(Locale.ROOT),
-          "displayName" to safeName,
-          "role" to UserRole.ADMIN_STAFF.name,
-          "status" to UserStatus.ACTIVE.name,
-          "canManageMembers" to invite.canManageMembers,
-          "canManageCases" to invite.canManageCases,
-          "canRecordPayments" to invite.canRecordPayments,
-          "canViewReports" to invite.canViewReports,
-          "createdAt" to FieldValue.serverTimestamp(),
-          "updatedAt" to FieldValue.serverTimestamp(),
+      if (invite.roleEnum == UserRole.SHEIKH) {
+        require(invite.tribeId.isNotBlank() && invite.tribeId != DEFAULT_TRIBE_ID) {
+          "معرّف الديوان في الدعوة غير صالح."
+        }
+        val tribeName = invite.tribeName.trim().ifBlank { "ديوان ${invite.staffName}" }.take(120)
+        val sheikhName = invite.staffName.trim().ifBlank { displayName.trim() }.ifBlank { "الشيخ" }.take(100)
+        batch.set(
+          tribeRef,
+          mapOf(
+            "name" to tribeName,
+            "description" to "الديوان العشائري — $tribeName".take(500),
+            "ownerUid" to uid,
+            "staffUids" to listOf(uid),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
         )
-      )
-      batch.update(
-        inviteRef,
-        mapOf(
-          "status" to InviteStatus.ACCEPTED.name,
-          "acceptedByUid" to uid,
-          "updatedAt" to FieldValue.serverTimestamp(),
+        batch.set(
+          settingsRef,
+          mapOf(
+            "tribeId" to invite.tribeId,
+            "ownerUid" to uid,
+            "staffUids" to listOf(uid),
+            "adultAgeThreshold" to 18L,
+            "currencyCode" to "IQD",
+            "privacyPolicyText" to AppSettings().privacyPolicyText,
+            "retentionPolicyDays" to 1825L,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
         )
-      )
-      batch.update(
-        tribeRef,
-        mapOf(
-          "staffUids" to FieldValue.arrayUnion(uid),
-          "updatedAt" to FieldValue.serverTimestamp(),
+        batch.set(
+          profileRef,
+          mapOf(
+            "uid" to uid,
+            "ownerUid" to uid,
+            "tribeId" to invite.tribeId,
+            "email" to normalizedInviteEmail,
+            "displayName" to sheikhName,
+            "role" to UserRole.SHEIKH.name,
+            "status" to UserStatus.ACTIVE.name,
+            "canManageMembers" to true,
+            "canManageCases" to true,
+            "canRecordPayments" to true,
+            "canViewReports" to true,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
         )
-      )
-      batch.update(
-        settingsRef,
-        mapOf(
-          "staffUids" to FieldValue.arrayUnion(uid),
-          "updatedAt" to FieldValue.serverTimestamp(),
+        batch.update(
+          inviteRef,
+          mapOf(
+            "status" to InviteStatus.ACCEPTED.name,
+            "acceptedByUid" to uid,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
         )
-      )
+      } else {
+        val safeName = displayName.trim().ifBlank { invite.staffName }.take(100)
+        batch.set(
+          profileRef,
+          mapOf(
+            "uid" to uid,
+            "ownerUid" to invite.ownerUid,
+            "tribeId" to invite.tribeId,
+            "email" to normalizedInviteEmail,
+            "displayName" to safeName,
+            "role" to UserRole.ADMIN_STAFF.name,
+            "status" to UserStatus.ACTIVE.name,
+            "canManageMembers" to invite.canManageMembers,
+            "canManageCases" to invite.canManageCases,
+            "canRecordPayments" to invite.canRecordPayments,
+            "canViewReports" to invite.canViewReports,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        batch.update(
+          inviteRef,
+          mapOf(
+            "status" to InviteStatus.ACCEPTED.name,
+            "acceptedByUid" to uid,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        batch.update(
+          tribeRef,
+          mapOf(
+            "staffUids" to FieldValue.arrayUnion(uid),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+        batch.update(
+          settingsRef,
+          mapOf(
+            "staffUids" to FieldValue.arrayUnion(uid),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }
       batch.commit().await()
       Result.success(Unit)
     } catch (e: CancellationException) {
@@ -1522,20 +1594,40 @@ class DiwanRepository(
       if (existingInvite.exists()) {
         val currentStatus = existingInvite.getString("status")
         require(currentStatus != InviteStatus.ACCEPTED.name) {
-          "هذا البريد الإلكتروني مفعّل مسبقاً ضمن فريق الإدارة."
+          "هذا البريد الإلكتروني مفعّل مسبقاً."
         }
-        batch.update(
-          inviteRef,
-          mapOf(
-            "staffName" to staffName.trim().take(100),
-            "status" to InviteStatus.PENDING.name,
-            "canManageMembers" to canManageMembers,
-            "canManageCases" to canManageCases,
-            "canRecordPayments" to canRecordPayments,
-            "canViewReports" to canViewReports,
-            "updatedAt" to FieldValue.serverTimestamp(),
+        if (existingInvite.getString("role") == UserRole.SHEIKH.name) {
+          require(isPlatformOwnerEmail(auth.currentUser?.email)) {
+            "هذا البريد لديه دعوة شيخ ولا يمكن تعديله من هنا."
+          }
+          batch.update(
+            inviteRef,
+            mapOf(
+              "tribeId" to tribe.id,
+              "staffName" to staffName.trim().take(100),
+              "role" to UserRole.ADMIN_STAFF.name,
+              "status" to InviteStatus.PENDING.name,
+              "canManageMembers" to canManageMembers,
+              "canManageCases" to canManageCases,
+              "canRecordPayments" to canRecordPayments,
+              "canViewReports" to canViewReports,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
           )
-        )
+        } else {
+          batch.update(
+            inviteRef,
+            mapOf(
+              "staffName" to staffName.trim().take(100),
+              "status" to InviteStatus.PENDING.name,
+              "canManageMembers" to canManageMembers,
+              "canManageCases" to canManageCases,
+              "canRecordPayments" to canRecordPayments,
+              "canViewReports" to canViewReports,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          )
+        }
       } else {
         batch.set(
           inviteRef,
@@ -1566,6 +1658,128 @@ class DiwanRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun createSheikhInvite(
+    ownerTribe: Tribe,
+    actorName: String,
+    email: String,
+    sheikhName: String,
+    tribeName: String,
+  ): Result<Unit> {
+    val normalized = email.trim().lowercase(Locale.ROOT)
+    val inviteId = ClanFormatters.inviteDocIdForEmail(normalized)
+    val path = "invites/$inviteId"
+    return try {
+      val uid = requireUserId()
+      require(isPlatformOwnerEmail(auth.currentUser?.email)) {
+        "إرسال دعوات الشيوخ الجدد متاح لمالك التطبيق الرئيسي فقط."
+      }
+      require(normalized != BOOTSTRAPPED_SHEIKH_EMAIL) {
+        "هذا هو البريد الرئيسي لمالك التطبيق بالفعل."
+      }
+      require(normalized.contains("@") && normalized.length in 5..120) { "البريد الإلكتروني غير صالح." }
+      require(sheikhName.trim().length in 1..100) { "يرجى إدخال اسم الشيخ." }
+      require(tribeName.trim().length in 1..120) { "يرجى إدخال اسم العشيرة أو الديوان." }
+
+      val newTribeId = "tribe_${java.util.UUID.randomUUID().toString().replace("-", "").take(12)}"
+      val safeTribeName = tribeName.trim().take(120)
+      val safeSheikhName = sheikhName.trim().take(100)
+      val inviteRef = db.collection("invites").document(inviteId)
+      val existingInvite = inviteRef.get().await()
+      val batch = db.batch()
+      if (existingInvite.exists()) {
+        val currentStatus = existingInvite.getString("status")
+        require(currentStatus != InviteStatus.ACCEPTED.name) {
+          "هذا البريد الإلكتروني مفعّل مسبقاً."
+        }
+        batch.update(
+          inviteRef,
+          mapOf(
+            "tribeId" to newTribeId,
+            "tribeName" to safeTribeName,
+            "staffName" to safeSheikhName,
+            "role" to UserRole.SHEIKH.name,
+            "status" to InviteStatus.PENDING.name,
+            "canManageMembers" to true,
+            "canManageCases" to true,
+            "canRecordPayments" to true,
+            "canViewReports" to true,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      } else {
+        batch.set(
+          inviteRef,
+          mapOf(
+            "ownerUid" to uid,
+            "tribeId" to newTribeId,
+            "tribeName" to safeTribeName,
+            "email" to normalized,
+            "staffName" to safeSheikhName,
+            "role" to UserRole.SHEIKH.name,
+            "status" to InviteStatus.PENDING.name,
+            "canManageMembers" to true,
+            "canManageCases" to true,
+            "canRecordPayments" to true,
+            "canViewReports" to true,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }
+      appendAuditLogToBatch(
+        batch, ownerTribe.id, ownerTribe.ownerUid, ownerTribe.staffUids, uid, actorName,
+        "SHEIKH_INVITE_CREATE", "INVITE", inviteId,
+        "إرسال دعوة شيخ جديد ($safeSheikhName) لتأسيس «$safeTribeName» — $normalized"
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.CREATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun updateSheikhStatus(
+    ownerTribe: Tribe,
+    sheikhProfile: UserProfile,
+    actorName: String,
+    active: Boolean,
+  ): Result<Unit> {
+    val path = "users_profiles/${sheikhProfile.uid}"
+    return try {
+      val uid = requireUserId()
+      require(isPlatformOwnerEmail(auth.currentUser?.email)) {
+        "تعديل حالة الشيوخ متاح لمالك التطبيق الرئيسي فقط."
+      }
+      require(sheikhProfile.uid != uid) { "لا يمكن إيقاف حساب المالك الرئيسي." }
+      val newStatus = if (active) UserStatus.ACTIVE.name else UserStatus.SUSPENDED.name
+      val batch = db.batch()
+      batch.update(
+        db.collection("users_profiles").document(sheikhProfile.uid),
+        mapOf(
+          "status" to newStatus,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      )
+      appendAuditLogToBatch(
+        batch, ownerTribe.id, ownerTribe.ownerUid, ownerTribe.staffUids, uid, actorName,
+        "SHEIKH_STATUS_UPDATE", "USER", sheikhProfile.uid,
+        "${if (active) "تفعيل" else "إيقاف"} حساب الشيخ: ${sheikhProfile.displayName} (${sheikhProfile.email})",
+        oldValue = sheikhProfile.status,
+        newValue = newStatus,
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
       Result.failure(e)
     }
   }

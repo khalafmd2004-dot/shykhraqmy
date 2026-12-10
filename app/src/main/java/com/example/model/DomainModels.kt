@@ -147,6 +147,7 @@ data class StaffInvite(
   @DocumentId val id: String = "",
   val ownerUid: String = "",
   val tribeId: String = "",
+  val tribeName: String = "",
   val email: String = "",
   val staffName: String = "",
   val role: String = UserRole.ADMIN_STAFF.name,
@@ -158,7 +159,10 @@ data class StaffInvite(
   val acceptedByUid: String? = null,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+  val roleEnum: UserRole get() = UserRole.fromRaw(role)
+  val statusEnum: InviteStatus get() = InviteStatus.fromRaw(status)
+}
 
 @Keep
 @IgnoreExtraProperties

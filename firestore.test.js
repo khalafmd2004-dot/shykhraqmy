@@ -975,3 +975,176 @@ test("Bootstrapped Sheikh can repair an existing downgraded profile under own UI
     })
   );
 });
+
+test("Only platform owner can invite new Sheikhs and each Sheikh gets an isolated tribe", async () => {
+  await seedSheikhAndTribe();
+  const now = tsPast(3000);
+  const NEW_SHEIKH_UID = "sheikh_uid_2";
+  const NEW_SHEIKH_EMAIL = "sheikh.two@example.com";
+  const NEW_SHEIKH_INVITE_ID = "sheikh_two_example_com";
+  const NEW_TRIBE_ID = "tribe_al_nasser_01";
+
+  const platformOwnerDb = testEnv.authenticatedContext(SHEIKH_UID, {
+    email: SHEIKH_EMAIL,
+    email_verified: true,
+  }).firestore();
+
+  // 1. Platform owner sends a SHEIKH invite for a new isolated tribe
+  await assertSucceeds(
+    platformOwnerDb.collection("invites").doc(NEW_SHEIKH_INVITE_ID).set({
+      ownerUid: SHEIKH_UID,
+      tribeId: NEW_TRIBE_ID,
+      tribeName: "ديوان عشيرة البو ناصر",
+      email: NEW_SHEIKH_EMAIL,
+      staffName: "الشيخ خالد الناصري",
+      role: "SHEIKH",
+      status: "PENDING",
+      canManageMembers: true,
+      canManageCases: true,
+      canRecordPayments: true,
+      canViewReports: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 2. Random outsider or staff cannot create a SHEIKH invite
+  const staffDb = testEnv.authenticatedContext(STAFF_UID, {
+    email: STAFF_EMAIL,
+    email_verified: true,
+  }).firestore();
+  await assertFails(
+    staffDb.collection("invites").doc("sneaky_sheikh_example_com").set({
+      ownerUid: STAFF_UID,
+      tribeId: "tribe_sneaky",
+      tribeName: "ديوان وهمي",
+      email: "sneaky.sheikh@example.com",
+      staffName: "متسلل",
+      role: "SHEIKH",
+      status: "PENDING",
+      canManageMembers: true,
+      canManageCases: true,
+      canRecordPayments: true,
+      canViewReports: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 3. Invited new Sheikh claims invite atomically, creating their own isolated tribe & settings
+  const newSheikhDb = testEnv.authenticatedContext(NEW_SHEIKH_UID, {
+    email: NEW_SHEIKH_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const claimBatch = newSheikhDb.batch();
+  claimBatch.set(newSheikhDb.collection("tribes").doc(NEW_TRIBE_ID), {
+    name: "ديوان عشيرة البو ناصر",
+    description: "الديوان العشائري — ديوان عشيرة البو ناصر",
+    ownerUid: NEW_SHEIKH_UID,
+    staffUids: [NEW_SHEIKH_UID],
+    createdAt: now,
+    updatedAt: now,
+  });
+  claimBatch.set(newSheikhDb.collection("app_settings").doc(NEW_TRIBE_ID), {
+    tribeId: NEW_TRIBE_ID,
+    ownerUid: NEW_SHEIKH_UID,
+    staffUids: [NEW_SHEIKH_UID],
+    adultAgeThreshold: 18,
+    currencyCode: "IQD",
+    privacyPolicyText: "سياسة الخصوصية",
+    retentionPolicyDays: 1825,
+    createdAt: now,
+    updatedAt: now,
+  });
+  claimBatch.set(newSheikhDb.collection("users_profiles").doc(NEW_SHEIKH_UID), {
+    uid: NEW_SHEIKH_UID,
+    ownerUid: NEW_SHEIKH_UID,
+    tribeId: NEW_TRIBE_ID,
+    email: NEW_SHEIKH_EMAIL,
+    displayName: "الشيخ خالد الناصري",
+    role: "SHEIKH",
+    status: "ACTIVE",
+    canManageMembers: true,
+    canManageCases: true,
+    canRecordPayments: true,
+    canViewReports: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+  claimBatch.update(newSheikhDb.collection("invites").doc(NEW_SHEIKH_INVITE_ID), {
+    status: "ACCEPTED",
+    acceptedByUid: NEW_SHEIKH_UID,
+    updatedAt: tsPast(1000),
+  });
+  await assertSucceeds(claimBatch.commit());
+
+  // 4. Strict isolation: New Sheikh CANNOT read platform owner's tribe or members
+  await assertFails(newSheikhDb.collection("tribes").doc(TRIBE_ID).get());
+  await assertFails(newSheikhDb.collection("members").doc("member_1").get());
+
+  // 5. New Sheikh CANNOT invite another SHEIKH (only platform owner can!)
+  await assertFails(
+    newSheikhDb.collection("invites").doc("third_sheikh_example_com").set({
+      ownerUid: NEW_SHEIKH_UID,
+      tribeId: "tribe_third",
+      tribeName: "عشيرة ثالثة",
+      email: "third.sheikh@example.com",
+      staffName: "شيخ ثالث",
+      role: "SHEIKH",
+      status: "PENDING",
+      canManageMembers: true,
+      canManageCases: true,
+      canRecordPayments: true,
+      canViewReports: true,
+      createdAt: tsPast(900),
+      updatedAt: tsPast(900),
+    })
+  );
+
+  // 6. New Sheikh CAN invite their own ADMIN_STAFF and write inside their own tribe
+  await assertSucceeds(
+    newSheikhDb.collection("invites").doc("nasir_staff_example_com").set({
+      ownerUid: NEW_SHEIKH_UID,
+      tribeId: NEW_TRIBE_ID,
+      email: "nasir.staff@example.com",
+      staffName: "موظف الناصري",
+      role: "ADMIN_STAFF",
+      status: "PENDING",
+      canManageMembers: true,
+      canManageCases: false,
+      canRecordPayments: true,
+      canViewReports: true,
+      createdAt: tsPast(800),
+      updatedAt: tsPast(800),
+    })
+  );
+  await assertSucceeds(
+    newSheikhDb.collection("branches").doc("branch_nasir_1").set({
+      tribeId: NEW_TRIBE_ID,
+      ownerUid: NEW_SHEIKH_UID,
+      staffUids: [NEW_SHEIKH_UID],
+      name: "فخذ البو ناصر الأول",
+      demoData: false,
+      archived: false,
+      createdAt: tsPast(700),
+      updatedAt: tsPast(700),
+    })
+  );
+
+  // 7. New Sheikh CANNOT list other Sheikhs' profiles, while Platform Owner CAN list & suspend/reactivate
+  await assertFails(
+    newSheikhDb.collection("users_profiles").where("role", "==", "SHEIKH").get()
+  );
+  await assertSucceeds(
+    platformOwnerDb.collection("users_profiles").where("role", "==", "SHEIKH").get()
+  );
+  await assertSucceeds(
+    platformOwnerDb.collection("users_profiles").doc(NEW_SHEIKH_UID).update({
+      status: "SUSPENDED",
+      updatedAt: tsPast(500),
+    })
+  );
+  // Once suspended, new Sheikh cannot read their own tribe branch
+  await assertFails(newSheikhDb.collection("branches").doc("branch_nasir_1").get());
+});
+

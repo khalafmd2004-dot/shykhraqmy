@@ -294,9 +294,12 @@ fun AccessPendingScreen(
           }
           Spacer(Modifier.width(12.dp))
           Column {
+            val firstPending = pendingInvites.firstOrNull()
+            val isSheikhInvite = firstPending?.roleEnum == com.example.model.UserRole.SHEIKH
             Text(
               text = when {
                 isBootstrappedSheikh -> "تهيئة حساب الشيخ"
+                isSheikhInvite -> "دعوة شيخ لتأسيس ديوان"
                 pendingInvites.isNotEmpty() -> "لديك دعوة إدارة معتمدة"
                 else -> "الحساب غير مخوّل للدخول"
               },
@@ -368,8 +371,13 @@ fun AccessPendingScreen(
 
           pendingInvites.isNotEmpty() -> {
             val invite = pendingInvites.first()
+            val isSheikhInvite = invite.roleEnum == com.example.model.UserRole.SHEIKH
             Text(
-              text = "تمت دعوتك بصفة «موظف إدارة» باسم: ${invite.staffName}. اضغط على الزر أدناه لتفعيل حسابك.",
+              text = if (isSheikhInvite) {
+                "تمت دعوتك بصفتك الشيخ المسؤول لتأسيس وإدارة «${invite.tribeName.ifBlank { "ديوان ${invite.staffName}" }}» (${invite.staffName}). اضغط على الزر أدناه لإنشاء ديوانك المستقل والبدء بالعمل."
+              } else {
+                "تمت دعوتك بصفة «موظف إدارة» باسم: ${invite.staffName}. اضغط على الزر أدناه لتفعيل حسابك."
+              },
               style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(14.dp))
@@ -382,7 +390,13 @@ fun AccessPendingScreen(
                 .minimumInteractiveComponentSize()
                 .testTag("accept_invite_button"),
             ) {
-              Text(if (isBusy) "جاري التفعيل..." else "قبول الدعوة وتفعيل الحساب")
+              Text(
+                when {
+                  isBusy -> "جاري التفعيل..."
+                  isSheikhInvite -> "قبول الدعوة وتأسيس الديوان"
+                  else -> "قبول الدعوة وتفعيل الحساب"
+                }
+              )
             }
           }
 

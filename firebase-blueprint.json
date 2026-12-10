@@ -54,14 +54,15 @@
     },
     "Invite": {
       "title": "Invite",
-      "description": "Invite-only authorization record created by the Sheikh for administrative staff",
+      "description": "Invite-only authorization record for administrative staff or new Sheikhs",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string" },
         "tribeId": { "type": "string" },
+        "tribeName": { "type": "string" },
         "email": { "type": "string" },
         "staffName": { "type": "string" },
-        "role": { "type": "string", "enum": ["ADMIN_STAFF"] },
+        "role": { "type": "string", "enum": ["ADMIN_STAFF", "SHEIKH"] },
         "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "REVOKED"] },
         "canManageMembers": { "type": "boolean" },
         "canManageCases": { "type": "boolean" },

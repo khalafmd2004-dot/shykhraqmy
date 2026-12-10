@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Contacts
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -63,6 +64,7 @@ fun MoreScreen(
   onOpenReports: () -> Unit,
   onOpenAuditLogs: () -> Unit,
   onOpenTeamManagement: () -> Unit,
+  onOpenPlatformSheikhs: () -> Unit,
   onOpenSettingsBackup: () -> Unit,
   onSignOut: () -> Unit,
 ) {
@@ -166,6 +168,18 @@ fun MoreScreen(
             subtitle = "دعوة موظفي الإدارة وتخصيص صلاحياتهم",
             testTag = "more_team_tile",
             onClick = onOpenTeamManagement,
+          )
+        }
+      }
+
+      if (data.isPlatformOwner) {
+        item {
+          MoreActionTile(
+            icon = Icons.Outlined.WorkspacePremium,
+            title = "إدارة الشيوخ والعشائر (خاص بك)",
+            subtitle = "نافذة حصرية لدعوة شيوخ جدد وإنشاء عشائر مستقلة",
+            testTag = "more_platform_sheikhs_tile",
+            onClick = onOpenPlatformSheikhs,
           )
         }
       }

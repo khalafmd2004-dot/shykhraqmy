@@ -68,6 +68,8 @@ data class DiwanWorkspaceData(
   val auditLogs: List<AuditLog> = emptyList(),
   val teamProfiles: List<UserProfile> = emptyList(),
   val teamInvites: List<StaffInvite> = emptyList(),
+  val isPlatformOwner: Boolean = false,
+  val platformSheikhs: List<UserProfile> = emptyList(),
   val metrics: DashboardMetrics = DashboardMetrics(),
   val hasDemoData: Boolean = false,
 ) {
@@ -75,6 +77,8 @@ data class DiwanWorkspaceData(
   val familiesById: Map<String, Family> get() = families.associateBy { it.id }
   val membersById: Map<String, Member> get() = members.associateBy { it.id }
   val casesById: Map<String, DiyahCase> get() = cases.associateBy { it.id }
+  val staffInvites: List<StaffInvite> get() = teamInvites.filter { it.role != com.example.model.UserRole.SHEIKH.name }
+  val sheikhInvites: List<StaffInvite> get() = teamInvites.filter { it.role == com.example.model.UserRole.SHEIKH.name }
 }
 
 sealed interface UserEvent {
@@ -154,15 +158,29 @@ class DiwanViewModel(
     listOf(c, cm, p, a)
   }
 
+  private val isPlatformOwner: Boolean = DiwanRepository.isPlatformOwnerEmail(currentUserEmail)
+
   private val teamStreamsFlow = profileResultFlow.flatMapLatest { profileRes ->
     val prof = profileRes.getOrNull()
     if (prof != null && prof.isSheikhRole) {
+      val platformSheikhsFlow = if (isPlatformOwner) {
+        repository.observePlatformSheikhProfiles(currentUserId).unwrapFirestoreCatch("platform_sheikhs")
+      } else {
+        flowOf(Result.success(emptyList<UserProfile>()))
+      }
       combine(
         repository.observeTeamProfiles(prof.ownerUid, currentUserId).unwrapFirestoreCatch("team_profiles"),
         repository.observeTeamInvites(prof.ownerUid, currentUserId).unwrapFirestoreCatch("team_invites"),
-      ) { tp, ti -> tp to ti }
+        platformSheikhsFlow,
+      ) { tp, ti, ps -> Triple(tp, ti, ps) }
     } else {
-      flowOf(Result.success(emptyList<UserProfile>()) to Result.success(emptyList<StaffInvite>()))
+      flowOf(
+        Triple(
+          Result.success(emptyList<UserProfile>()),
+          Result.success(emptyList<StaffInvite>()),
+          Result.success(emptyList<UserProfile>()),
+        )
+      )
     }
   }
 
@@ -173,14 +191,15 @@ class DiwanViewModel(
     coreStreamsFlow,
     financialStreamsFlow,
     teamStreamsFlow,
-  ) { profileRes, invitesRes, coreList, finList, teamPair ->
+  ) { profileRes, invitesRes, coreList, finList, teamTriple ->
     val allErrors = listOfNotNull(
       profileRes.exceptionOrNull(),
       invitesRes.exceptionOrNull(),
       coreList.firstNotNullOfOrNull { it.exceptionOrNull() },
       finList.firstNotNullOfOrNull { it.exceptionOrNull() },
-      teamPair.first.exceptionOrNull(),
-      teamPair.second.exceptionOrNull(),
+      teamTriple.first.exceptionOrNull(),
+      teamTriple.second.exceptionOrNull(),
+      teamTriple.third.exceptionOrNull(),
     )
     val profile = profileRes.getOrNull()
     val pendingInvites = invitesRes.getOrNull().orEmpty()
@@ -211,8 +230,10 @@ class DiwanViewModel(
     val auditLogs = (finList[3] as Result<List<AuditLog>>).getOrNull().orEmpty()
       .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
 
-    val teamProfiles = teamPair.first.getOrNull().orEmpty()
-    val teamInvites = teamPair.second.getOrNull().orEmpty()
+    val teamProfiles = teamTriple.first.getOrNull().orEmpty()
+    val teamInvites = teamTriple.second.getOrNull().orEmpty()
+    val platformSheikhs = teamTriple.third.getOrNull().orEmpty()
+      .filter { it.uid != currentUserId }
 
     val settings = settingsList.firstOrNull() ?: AppSettings()
     val threshold = settings.adultAgeThreshold.toInt().coerceIn(10, 30)
@@ -251,6 +272,8 @@ class DiwanViewModel(
         auditLogs = auditLogs,
         teamProfiles = teamProfiles,
         teamInvites = teamInvites,
+        isPlatformOwner = isPlatformOwner && (profile?.isSheikhRole == true),
+        platformSheikhs = platformSheikhs,
         metrics = DashboardMetrics(
           totalActiveMembers = activeMembers.size,
           totalBranches = branches.count { !it.archived },
@@ -594,6 +617,35 @@ class DiwanViewModel(
     val tribe = data.tribe ?: return
     runAction("تم إلغاء الدعوة") {
       repository.revokeInvite(tribe, invite, actorLabel(data))
+    }
+  }
+
+  fun createSheikhInvite(
+    data: DiwanWorkspaceData,
+    email: String,
+    sheikhName: String,
+    tribeName: String,
+  ) {
+    val tribe = data.tribe ?: return
+    runAction("تم إرسال دعوة الشيخ وتخصيص ديوان «${tribeName.trim()}»") {
+      repository.createSheikhInvite(
+        ownerTribe = tribe,
+        actorName = actorLabel(data),
+        email = email,
+        sheikhName = sheikhName,
+        tribeName = tribeName,
+      )
+    }
+  }
+
+  fun updateSheikhStatus(
+    data: DiwanWorkspaceData,
+    sheikhProfile: UserProfile,
+    active: Boolean,
+  ) {
+    val tribe = data.tribe ?: return
+    runAction(if (active) "تم تفعيل حساب الشيخ" else "تم إيقاف حساب الشيخ مؤقتاً") {
+      repository.updateSheikhStatus(tribe, sheikhProfile, actorLabel(data), active)
     }
   }
 
