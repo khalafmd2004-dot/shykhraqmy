@@ -1,11 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +72,7 @@ fun MoreScreen(
   onOpenAuditLogs: () -> Unit,
   onOpenTeamManagement: () -> Unit,
   onOpenPlatformSheikhs: () -> Unit,
+  onOpenAppUpdates: () -> Unit = {},
   onOpenSettingsBackup: () -> Unit,
   onSignOut: () -> Unit,
 ) {
@@ -114,35 +118,33 @@ fun MoreScreen(
 
       item {
         SectionHeader(title = "التقارير والتواصل")
-      }
-
-      if (profile?.effectiveCanViewReports == true) {
-        item {
-          MoreActionTile(
-            icon = Icons.Outlined.Assessment,
-            title = "مركز التقارير والكشوفات",
-            subtitle = "كشوفات الأفراد والديات، التصفية، التصدير PDF وExcel، والطباعة",
-            testTag = "more_reports_tile",
-            onClick = onOpenReports,
+        Spacer(Modifier.height(6.dp))
+        DiwanCard(contentPadding = 0.dp) {
+          if (profile?.effectiveCanViewReports == true) {
+            MoreActionRow(
+              icon = Icons.Outlined.Assessment,
+              title = "مركز التقارير والكشوفات",
+              subtitle = "كشوفات الأفراد والديات، التصفية، التصدير PDF وExcel، والطباعة",
+              testTag = "more_reports_tile",
+              onClick = onOpenReports,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+          }
+          MoreActionRow(
+            icon = Icons.Outlined.Contacts,
+            title = "دليل أرقام التواصل",
+            subtitle = "الوصول السريع لهواتف أفراد العشيرة والاتصال المباشر",
+            testTag = "more_directory_tile",
+            onClick = onOpenDirectory,
           )
         }
-      }
-
-      item {
-        MoreActionTile(
-          icon = Icons.Outlined.Contacts,
-          title = "دليل أرقام التواصل",
-          subtitle = "الوصول السريع لهواتف أفراد العشيرة والاتصال المباشر",
-          testTag = "more_directory_tile",
-          onClick = onOpenDirectory,
-        )
       }
 
       item {
         Spacer(Modifier.height(4.dp))
         Surface(
           onClick = { advancedExpanded = !advancedExpanded },
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(12.dp),
           color = MaterialTheme.colorScheme.surface,
           border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
           modifier = Modifier.fillMaxWidth().testTag("more_advanced_toggle"),
@@ -171,47 +173,51 @@ fun MoreScreen(
 
       if (advancedExpanded) {
         item {
-          MoreActionTile(
-            icon = Icons.Outlined.History,
-            title = "سجل العمليات والتدقيق",
-            subtitle = "تتبع الإضافات والاستبعادات والمدفوعات وعكس العمليات",
-            testTag = "more_audit_tile",
-            onClick = onOpenAuditLogs,
-          )
-        }
-
-        if (profile?.isSheikhRole == true) {
-          item {
-            MoreActionTile(
-              icon = Icons.Outlined.AdminPanelSettings,
-              title = "فريق الإدارة والصلاحيات",
-              subtitle = "دعوة موظفي الإدارة وتخصيص صلاحياتهم",
-              testTag = "more_team_tile",
-              onClick = onOpenTeamManagement,
+          DiwanCard(contentPadding = 0.dp) {
+            MoreActionRow(
+              icon = Icons.Outlined.History,
+              title = "سجل العمليات والتدقيق",
+              subtitle = "تتبع الإضافات والاستبعادات والمدفوعات وعكس العمليات",
+              testTag = "more_audit_tile",
+              onClick = onOpenAuditLogs,
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (profile?.isSheikhRole == true) {
+              MoreActionRow(
+                icon = Icons.Outlined.AdminPanelSettings,
+                title = "فريق الإدارة والصلاحيات",
+                subtitle = "دعوة موظفي الإدارة وتخصيص صلاحياتهم",
+                testTag = "more_team_tile",
+                onClick = onOpenTeamManagement,
+              )
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            if (data.isPlatformOwner) {
+              MoreActionRow(
+                icon = Icons.Outlined.WorkspacePremium,
+                title = "إدارة الشيوخ والعشائر (خاص بك)",
+                subtitle = "نافذة حصرية لدعوة شيوخ جدد وإنشاء دواوين مستقلة",
+                testTag = "more_platform_sheikhs_tile",
+                onClick = onOpenPlatformSheikhs,
+              )
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              MoreActionRow(
+                icon = Icons.Outlined.SystemUpdate,
+                title = "تحديثات وإصدارات التطبيق (خاص بك)",
+                subtitle = "نشر التحديثات المركزية والإجبارية وإدارة إصدارات APK",
+                testTag = "more_app_updates_tile",
+                onClick = onOpenAppUpdates,
+              )
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            MoreActionRow(
+              icon = Icons.Outlined.Settings,
+              title = "الإعدادات والنسخ الاحتياطي",
+              subtitle = "سن البلوغ، الخصوصية، التصدير والاستعادة اليدوية، والبيانات التجريبية",
+              testTag = "more_settings_tile",
+              onClick = onOpenSettingsBackup,
             )
           }
-        }
-
-        if (data.isPlatformOwner) {
-          item {
-            MoreActionTile(
-              icon = Icons.Outlined.WorkspacePremium,
-              title = "إدارة الشيوخ والعشائر (خاص بك)",
-              subtitle = "نافذة حصرية لدعوة شيوخ جدد وإنشاء دواوين مستقلة",
-              testTag = "more_platform_sheikhs_tile",
-              onClick = onOpenPlatformSheikhs,
-            )
-          }
-        }
-
-        item {
-          MoreActionTile(
-            icon = Icons.Outlined.Settings,
-            title = "الإعدادات والنسخ الاحتياطي",
-            subtitle = "سن البلوغ، الخصوصية، التصدير والاستعادة اليدوية، والبيانات التجريبية",
-            testTag = "more_settings_tile",
-            onClick = onOpenSettingsBackup,
-          )
         }
       }
 
@@ -236,6 +242,7 @@ fun MoreScreen(
   if (showTopBar) {
     Scaffold(
       containerColor = MaterialTheme.colorScheme.background,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
       topBar = {
         Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
           TopAppBar(
@@ -274,51 +281,53 @@ fun MoreScreen(
 }
 
 @Composable
-private fun MoreActionTile(
+private fun MoreActionRow(
   icon: ImageVector,
   title: String,
   subtitle: String,
   testTag: String,
   onClick: () -> Unit,
 ) {
-  DiwanCard(onClick = onClick, contentPadding = 14.dp, modifier = Modifier.testTag(testTag)) {
+  Row(
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onClick)
+      .padding(horizontal = 14.dp, vertical = 14.dp)
+      .testTag(testTag),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
     Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.weight(1f),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
-        modifier = Modifier.weight(1f),
-        verticalAlignment = Alignment.CenterVertically,
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.size(40.dp),
       ) {
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = MaterialTheme.colorScheme.primaryContainer,
-          modifier = Modifier.size(40.dp),
-        ) {
-          Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(9.dp),
-          )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column {
-          Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          Text(
-            subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
+        Icon(
+          imageVector = icon,
+          contentDescription = title,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(9.dp),
+        )
       }
-      Icon(
-        Icons.AutoMirrored.Outlined.ArrowForward,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.size(18.dp),
-      )
+      Spacer(Modifier.width(12.dp))
+      Column {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+          subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     }
+    Icon(
+      Icons.AutoMirrored.Outlined.ArrowForward,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(18.dp),
+    )
   }
 }

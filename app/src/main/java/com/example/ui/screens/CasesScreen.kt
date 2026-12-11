@@ -114,7 +114,7 @@ fun CasesScreen(
             val summary = com.example.util.DiyahMath.summarizeCase(c, caseMembers)
             val collected = summary.totalCollectedAmount
             val remaining = summary.totalRemainingAmount
-            val denominator = if (summary.totalSharesAmount > 0L) summary.totalSharesAmount else c.targetAmount
+            val denominator = if (summary.netCollectibleAmount > 0L) summary.netCollectibleAmount else c.targetAmount
             val progress = if (denominator > 0L) {
               (collected.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
             } else 0f
@@ -132,7 +132,7 @@ fun CasesScreen(
                   Text(c.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                   Spacer(Modifier.height(2.dp))
                   Text(
-                    "${c.referenceNumber} • ${ClanFormatters.formatTimestamp(c.createdAt)} • ${summary.includedCount} مشمول",
+                    "${c.referenceNumber} • ${ClanFormatters.formatTimestamp(c.createdAt)} • ${summary.includedCount} رأس مشمول",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
@@ -148,21 +148,37 @@ fun CasesScreen(
               Spacer(Modifier.height(10.dp))
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                Column {
-                  Text("المستهدف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("المبلغ الإجمالي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                   Text(ClanFormatters.formatIqd(c.targetAmount), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("حصة الفرد", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  Text(summary.formattedPerHeadShare(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+              }
+              Spacer(Modifier.height(8.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
                   Text("المحصل", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                   Text(ClanFormatters.formatIqd(collected), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = StatusPaidText)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                  Text("المتبقي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("المتبقي الفعلي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                   Text(ClanFormatters.formatIqd(remaining), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = StatusPartialText)
                 }
               }
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = "الموزع: ${ClanFormatters.formatIqd(summary.totalSharesAmount)} • الممتنعون: ${summary.refusedCount} • المعفيون: ${summary.exemptedCount} • غير الداخلين: ${summary.notIncludedCount}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }

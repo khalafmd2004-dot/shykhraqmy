@@ -240,6 +240,40 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["tribeId", "ownerUid", "staffUids", "actorUid", "actorName", "actionType", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Centralized official app update metadata published exclusively by the platform owner",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": { "type": "integer" },
+        "latestVersionName": { "type": "string" },
+        "minSupportedVersionCode": { "type": "integer" },
+        "apkUrl": { "type": "string" },
+        "sha256": { "type": "string" },
+        "expectedSigningSha256": { "type": "string" },
+        "fileSizeBytes": { "type": "integer" },
+        "releaseNotes": { "type": "string" },
+        "mandatory": { "type": "boolean" },
+        "publishedByUid": { "type": "string" },
+        "publishedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "latestVersionCode",
+        "latestVersionName",
+        "minSupportedVersionCode",
+        "apkUrl",
+        "sha256",
+        "fileSizeBytes",
+        "releaseNotes",
+        "mandatory",
+        "publishedByUid",
+        "publishedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -253,6 +287,7 @@
     "/cases/{caseId}": { "schema": { "$ref": "#/entities/DiyahCase" }, "description": "Diyah cases" },
     "/case_members/{caseMemberId}": { "schema": { "$ref": "#/entities/CaseMember" }, "description": "Case member shares" },
     "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Immutable payment ledger" },
-    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit log" }
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable audit log" },
+    "/app_releases/{releaseId}": { "schema": { "$ref": "#/entities/AppRelease" }, "description": "Centralized app update metadata" }
   }
 }

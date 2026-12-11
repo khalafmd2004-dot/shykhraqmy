@@ -688,10 +688,11 @@ fun GlobalSearchSheet(
             items(matchedMembers, key = { "m_${it.id}" }) { m ->
               val fam = data.familiesById[m.familyId]?.name ?: ""
               val br = data.branchesById[m.branchId]?.name ?: ""
+              val phonePart = if (m.primaryPhone.isNotBlank()) " • ${m.primaryPhone}" else ""
               SearchResultRow(
                 icon = Icons.Outlined.Person,
                 title = m.fullLineageName,
-                subtitle = "${m.membershipNumber} • $br - $fam • ${m.primaryPhone}",
+                subtitle = "${m.membershipNumber} • $br - $fam$phonePart",
                 onClick = {
                   onDismiss()
                   onOpenMember(m.id)

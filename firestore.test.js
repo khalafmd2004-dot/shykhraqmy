@@ -1277,3 +1277,163 @@ test("Diyah participant classifications (REFUSED, NOT_INCLUDED, EXEMPTED) enforc
   );
 });
 
+test("Centralized app_releases only allows platform owner to publish and enforces HTTPS + SHA-256", async () => {
+  await seedSheikhAndTribe();
+  const now = tsPast(3000);
+  const validSha = "8d69fa025eda47f4ccfc2e0d612d3f364c7889e05833828869515bb6bb1fc4cb";
+  const sheikhDb = testEnv.authenticatedContext(SHEIKH_UID, {
+    email: SHEIKH_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const staffDb = testEnv.authenticatedContext(STAFF_UID, {
+    email: STAFF_EMAIL,
+    email_verified: true,
+  }).firestore();
+  const otherSheikhDb = testEnv.authenticatedContext("other_sheikh_uid", {
+    email: "other.sheikh@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  // 1. Unauthenticated read/write is rejected
+  await assertFails(unauthDb.collection("app_releases").doc("latest").get());
+  await assertFails(
+    unauthDb.collection("app_releases").doc("latest").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "https://github.com/example/alsheikh/releases/download/v1.2.0/app-debug.apk",
+      sha256: validSha,
+      fileSizeBytes: 26000000,
+      releaseNotes: "تحديث جديد",
+      mandatory: false,
+      publishedByUid: "anon",
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 2. Staff and other Sheikhs CANNOT publish or update releases
+  await assertFails(
+    staffDb.collection("app_releases").doc("latest").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "https://github.com/example/alsheikh/releases/download/v1.2.0/app-debug.apk",
+      sha256: validSha,
+      fileSizeBytes: 26000000,
+      releaseNotes: "محاولة غير مخولة",
+      mandatory: true,
+      publishedByUid: STAFF_UID,
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    otherSheikhDb.collection("app_releases").doc("latest").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "https://github.com/example/alsheikh/releases/download/v1.2.0/app-debug.apk",
+      sha256: validSha,
+      fileSizeBytes: 26000000,
+      releaseNotes: "محاولة شيخ آخر",
+      mandatory: false,
+      publishedByUid: "other_sheikh_uid",
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 3. Platform owner rejects insecure HTTP URL or malformed SHA-256
+  await assertFails(
+    sheikhDb.collection("app_releases").doc("latest").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "http://insecure.example.com/app.apk",
+      sha256: validSha,
+      fileSizeBytes: 26000000,
+      releaseNotes: "رابط غير آمن",
+      mandatory: false,
+      publishedByUid: SHEIKH_UID,
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    sheikhDb.collection("app_releases").doc("latest").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "https://github.com/example/alsheikh/releases/download/v1.2.0/app-debug.apk",
+      sha256: "short_hash",
+      fileSizeBytes: 26000000,
+      releaseNotes: "تجزئة غير صالحة",
+      mandatory: false,
+      publishedByUid: SHEIKH_UID,
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 4. Platform owner succeeds publishing latest + history doc
+  await assertSucceeds(
+    sheikhDb.collection("app_releases").doc("latest").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "https://github.com/example/alsheikh/releases/download/v1.2.0/app-debug.apk",
+      sha256: validSha,
+      expectedSigningSha256: validSha,
+      fileSizeBytes: 26000000,
+      releaseNotes: "إصلاح أمني وتحسينات في الأداء",
+      mandatory: false,
+      publishedByUid: SHEIKH_UID,
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    sheikhDb.collection("app_releases").doc("v_3").set({
+      latestVersionCode: 3,
+      latestVersionName: "1.2.0",
+      minSupportedVersionCode: 2,
+      apkUrl: "https://github.com/example/alsheikh/releases/download/v1.2.0/app-debug.apk",
+      sha256: validSha,
+      expectedSigningSha256: validSha,
+      fileSizeBytes: 26000000,
+      releaseNotes: "إصلاح أمني وتحسينات في الأداء",
+      mandatory: false,
+      publishedByUid: SHEIKH_UID,
+      publishedByEmail: SHEIKH_EMAIL,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // 5. Authenticated clients can read /app_releases/latest, cannot list history or delete
+  await assertSucceeds(staffDb.collection("app_releases").doc("latest").get());
+  await assertSucceeds(otherSheikhDb.collection("app_releases").doc("latest").get());
+  await assertFails(staffDb.collection("app_releases").get());
+  await assertFails(staffDb.collection("app_releases").doc("v_3").get());
+  await assertFails(sheikhDb.collection("app_releases").doc("latest").delete());
+
+  // 6. Platform owner CAN list history and update latest into mandatory
+  await assertSucceeds(sheikhDb.collection("app_releases").get());
+  await assertSucceeds(
+    sheikhDb.collection("app_releases").doc("latest").update({
+      mandatory: true,
+      releaseNotes: "تحديث إجباري عاجل",
+      updatedAt: tsPast(200),
+    })
+  );
+});
+
+

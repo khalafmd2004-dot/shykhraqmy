@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -59,6 +60,7 @@ import com.example.ui.theme.StatusPaidText
 import com.example.ui.theme.StatusPartialBg
 import com.example.ui.theme.StatusPartialText
 import com.example.util.ClanFormatters
+import com.example.util.DiyahMath
 import com.example.util.DiyahParticipantSelection
 import com.example.viewmodel.DiwanViewModel
 import com.example.viewmodel.DiwanWorkspaceData
@@ -77,14 +79,18 @@ fun CreateCaseScreen(
   var description by remember { mutableStateOf("") }
   var targetAmountText by remember { mutableStateOf("") }
   var selection by remember { mutableStateOf(DiyahParticipantSelection()) }
+  var autoPerHeadMode by remember { mutableStateOf(true) }
   var uniformAmountText by remember { mutableStateOf("") }
+  var splitRemainderNote by remember { mutableStateOf<String?>(null) }
   var showMismatchConfirm by remember { mutableStateOf(false) }
 
   val shareInputs = remember { mutableStateMapOf<String, String>() }
 
-  val activeMembers = remember(data.members) {
-    data.members.filter { it.status == MemberStatus.ACTIVE.name }.sortedBy { it.fullName }
+  val activeMembers = remember(data.members, data.branchesById, data.familiesById) {
+    DiyahParticipantSelection.filterActiveEligibleMembers(data.members, data.branchesById, data.familiesById)
   }
+  val activeBranches = remember(data.branches) { data.branches.filter { !it.archived } }
+  val activeFamilies = remember(data.families) { data.families.filter { !it.archived } }
   val branchNamesById = remember(data.branches) { data.branches.associate { it.id to it.name } }
   val familyNamesById = remember(data.families) { data.families.associate { it.id to it.name } }
 
@@ -98,12 +104,30 @@ fun CreateCaseScreen(
   }
   val sharesMatchTarget = targetAmount > 0L && totalSharesAmount == targetAmount
 
+  fun applyPerHeadCalculation(membersList: List<com.example.model.Member> = resolvedMembers) {
+    if (membersList.isEmpty() || targetAmount <= 0L) {
+      splitRemainderNote = null
+      return
+    }
+    val dist = DiyahMath.distributePerHead(targetAmount, membersList)
+    val baseEach = targetAmount / membersList.size.toLong()
+    val remCount = (targetAmount % membersList.size.toLong()).toInt()
+    uniformAmountText = baseEach.toString()
+    membersList.forEach { m ->
+      shareInputs[m.id] = (dist[m.id] ?: baseEach).toString()
+    }
+    splitRemainderNote = if (remCount > 0) {
+      "تم جبر باقي القسمة بإضافة (+1 د.ع) لأول $remCount مشمول لمطابقة المبلغ الإجمالي بدقة."
+    } else null
+  }
+
   BackHandler(enabled = step > 1) {
     step--
   }
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -214,8 +238,8 @@ fun CreateCaseScreen(
         2 -> {
           ParticipantSelectorPanel(
             eligibleMembers = activeMembers,
-            branches = data.branches,
-            families = data.families,
+            branches = activeBranches,
+            families = activeFamilies,
             branchesById = data.branchesById,
             familiesById = data.familiesById,
             selection = selection,
@@ -236,8 +260,12 @@ fun CreateCaseScreen(
             }
             Button(
               onClick = {
-                resolvedMembers.forEach { m ->
-                  if (!shareInputs.containsKey(m.id)) shareInputs[m.id] = "0"
+                if (autoPerHeadMode) {
+                  applyPerHeadCalculation(resolvedMembers)
+                } else {
+                  resolvedMembers.forEach { m ->
+                    if (!shareInputs.containsKey(m.id)) shareInputs[m.id] = "0"
+                  }
                 }
                 step = 3
               },
@@ -245,7 +273,7 @@ fun CreateCaseScreen(
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.weight(2f).height(50.dp).testTag("case_step2_next"),
             ) {
-              Text("التالي: الحصص (${resolvedMembers.size})")
+              Text("التالي: الحاسبة (${resolvedMembers.size})")
             }
           }
         }
@@ -307,7 +335,7 @@ fun CreateCaseScreen(
                 OutlinedTextField(
                   value = uniformAmountText,
                   onValueChange = { uniformAmountText = it.filter { ch -> ch.isDigit() } },
-                  label = { Text("حصة موحدة (د.ع)") },
+                  label = { Text("تعديل يدوي موحد (د.ع)") },
                   keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                   singleLine = true,
                   modifier = Modifier.weight(1f).testTag("uniform_share_input"),
@@ -315,6 +343,8 @@ fun CreateCaseScreen(
                 OutlinedButton(
                   onClick = {
                     val amt = uniformAmountText.toLongOrNull() ?: 0L
+                    autoPerHeadMode = false
+                    splitRemainderNote = null
                     resolvedMembers.forEach { m -> shareInputs[m.id] = amt.toString() }
                   },
                   shape = RoundedCornerShape(10.dp),
@@ -325,16 +355,23 @@ fun CreateCaseScreen(
                 if (resolvedMembers.isNotEmpty() && targetAmount > 0L) {
                   OutlinedButton(
                     onClick = {
-                      val each = targetAmount / resolvedMembers.size
-                      uniformAmountText = each.toString()
-                      resolvedMembers.forEach { m -> shareInputs[m.id] = each.toString() }
+                      autoPerHeadMode = true
+                      applyPerHeadCalculation(resolvedMembers)
                     },
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.testTag("split_equal_share_button"),
                   ) {
-                    Text("توزيع متساوٍ")
+                    Text("على الرؤوس")
                   }
                 }
+              }
+              if (splitRemainderNote != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                  text = splitRemainderNote!!,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
               }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -345,10 +382,24 @@ fun CreateCaseScreen(
               verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               item {
-                DiwanCard(contentPadding = 12.dp) {
+                val basePerHead = if (resolvedMembers.isNotEmpty()) targetAmount / resolvedMembers.size.toLong() else 0L
+                val familyCountCovered = resolvedMembers.map { it.familyId }.distinct().size
+                DiwanCard(contentPadding = 12.dp, modifier = Modifier.testTag("per_head_summary_card")) {
                   KeyValueRow("القضية", title)
-                  KeyValueRow("نطاق التحديد", selectionSummaryText)
-                  KeyValueRow("إجمالي المشمولين المعتمدين", "${resolvedMembers.size} فرد", showDivider = false)
+                  KeyValueRow("المبلغ الإجمالي", ClanFormatters.formatIqd(targetAmount))
+                  KeyValueRow("عدد الرؤوس المشمولة", "${resolvedMembers.size} رأس")
+                  KeyValueRow(
+                    "حصة الفرد (على رأس الفرد)",
+                    ClanFormatters.formatIqd(basePerHead),
+                    valueColor = StatusPaidText,
+                  )
+                  KeyValueRow("نطاق التحديد", "$selectionSummaryText ($familyCountCovered عائلة)", showDivider = false)
+                  Spacer(Modifier.height(4.dp))
+                  Text(
+                    "الاحتساب يتم على عدد الأفراد المشمولين فقط دون تأثر بعدد العوائل أو الأفخاذ.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
                 }
               }
               items(resolvedMembers, key = { it.id }) { m ->
@@ -366,11 +417,15 @@ fun CreateCaseScreen(
                     }
                     IconButton(
                       onClick = {
-                        selection = selection.copy(
+                        val updatedSelection = selection.copy(
                           selectedIndividualIds = selection.selectedIndividualIds - m.id,
                           manuallyExcludedIds = selection.manuallyExcludedIds + m.id,
                         )
+                        selection = updatedSelection
                         shareInputs.remove(m.id)
+                        if (autoPerHeadMode) {
+                          applyPerHeadCalculation(updatedSelection.resolveIncludedMembers(activeMembers))
+                        }
                       },
                     ) {
                       Icon(Icons.Outlined.DeleteOutline, contentDescription = "استبعاد من الدية")
@@ -379,7 +434,11 @@ fun CreateCaseScreen(
                   Spacer(Modifier.height(8.dp))
                   OutlinedTextField(
                     value = shareVal,
-                    onValueChange = { shareInputs[m.id] = it.filter { ch -> ch.isDigit() } },
+                    onValueChange = {
+                      autoPerHeadMode = false
+                      splitRemainderNote = null
+                      shareInputs[m.id] = it.filter { ch -> ch.isDigit() }
+                    },
                     label = { Text("حصة الفرد (د.ع)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
@@ -400,6 +459,14 @@ fun CreateCaseScreen(
                 shareAmount = share,
               )
             }
+            val excludedNames = selection.manuallyExcludedIds.mapNotNull { id ->
+              activeMembers.firstOrNull { it.id == id }?.fullLineageName
+            }
+            val excludedSummaryText = if (selection.manuallyExcludedIds.isEmpty()) null else {
+              val preview = excludedNames.take(3).joinToString("، ")
+              if (preview.isNotEmpty()) "${selection.manuallyExcludedIds.size} مستبعد ($preview)"
+              else "${selection.manuallyExcludedIds.size} مستبعد"
+            }
             viewModel.createDiyahCase(
               data = data,
               title = title,
@@ -407,6 +474,7 @@ fun CreateCaseScreen(
               targetAmount = targetAmount,
               shares = drafts,
               selectionSummary = selectionSummaryText,
+              excludedSummary = excludedSummaryText,
               onCreated = onCaseCreated,
             )
           }

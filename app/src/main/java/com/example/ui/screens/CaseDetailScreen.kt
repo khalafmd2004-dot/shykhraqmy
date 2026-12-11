@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.History
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,6 +99,7 @@ import com.example.ui.theme.StatusPartialText
 import com.example.ui.theme.StatusUnpaidBg
 import com.example.ui.theme.StatusUnpaidText
 import com.example.util.ClanFormatters
+import com.example.util.DiyahCaseSafety
 import com.example.util.DiyahMath
 import com.example.util.ExportUtils
 import com.example.viewmodel.DiwanViewModel
@@ -117,6 +121,8 @@ fun CaseDetailScreen(
   caseId: String,
   data: DiwanWorkspaceData,
   viewModel: DiwanViewModel,
+  isBusy: Boolean = false,
+  onShowMessage: (String) -> Unit = {},
   onBack: () -> Unit,
   onOpenMemberDetail: (String) -> Unit,
 ) {
@@ -137,6 +143,10 @@ fun CaseDetailScreen(
   var restoreTarget by remember { mutableStateOf<CaseMember?>(null) }
   var showAddMembersDialog by remember { mutableStateOf(false) }
   var statusConfirmTarget by remember { mutableStateOf<CaseStatus?>(null) }
+  var showEditCaseDialog by remember { mutableStateOf(false) }
+  var showCancelCaseDialog by remember { mutableStateOf(false) }
+  var showRecalculateConfirm by remember { mutableStateOf(false) }
+  var cancelBlockedReason by remember { mutableStateOf<String?>(null) }
 
   val csvSaver = rememberLauncherForActivityResult(
     ActivityResultContracts.CreateDocument("text/csv")
@@ -144,7 +154,14 @@ fun CaseDetailScreen(
     if (uri != null && diyahCase != null) {
       val cmList = data.caseMembers.filter { it.caseId == diyahCase.id }
       val csv = ExportUtils.buildCaseStatementCsv(diyahCase, cmList)
-      context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+      runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+          ?: error("تعذر فتح مسار الحفظ")
+      }.onSuccess {
+        onShowMessage("تم حفظ كشف الدية (CSV) بنجاح")
+      }.onFailure {
+        onShowMessage("تعذر حفظ ملف CSV للدية.")
+      }
     }
   }
 
@@ -153,13 +170,21 @@ fun CaseDetailScreen(
   ) { uri ->
     if (uri != null && diyahCase != null) {
       val cmList = data.caseMembers.filter { it.caseId == diyahCase.id }
-      val bytes = buildCasePdfBytes(diyahCase, cmList)
-      context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+      runCatching {
+        val bytes = buildCasePdfBytes(diyahCase, cmList)
+        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+          ?: error("تعذر فتح مسار الحفظ")
+      }.onSuccess {
+        onShowMessage("تم حفظ كشف الدية (PDF) بنجاح")
+      }.onFailure {
+        onShowMessage("تعذر إنشاء أو حفظ ملف PDF.")
+      }
     }
   }
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -199,7 +224,7 @@ fun CaseDetailScreen(
       DiyahMath.summarizeCase(diyahCase, allCaseMembers)
     }
 
-    val denominator = if (summary.totalSharesAmount > 0L) summary.totalSharesAmount else diyahCase.targetAmount
+    val denominator = if (summary.netCollectibleAmount > 0L) summary.netCollectibleAmount else diyahCase.targetAmount
     val pct = if (denominator > 0L) ((summary.totalCollectedAmount * 100.0) / denominator).coerceIn(0.0, 100.0) else 0.0
 
     val normQ = ClanFormatters.normalizeArabic(searchQuery)
@@ -309,14 +334,36 @@ fun CaseDetailScreen(
           )
 
           Spacer(Modifier.height(14.dp))
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SummaryMetricCol("المطلوب المستهدف", ClanFormatters.formatIqd(diyahCase.targetAmount))
-            SummaryMetricCol("إجمالي الحصص", ClanFormatters.formatIqd(summary.totalSharesAmount))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SummaryMetricCol("المبلغ الإجمالي", ClanFormatters.formatIqd(diyahCase.targetAmount), modifier = Modifier.weight(1f))
+            SummaryMetricCol("عدد الرؤوس المشمولة", "${summary.includedCount} رأس", modifier = Modifier.weight(1f))
           }
           Spacer(Modifier.height(10.dp))
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SummaryMetricCol("المحصل", ClanFormatters.formatIqd(summary.totalCollectedAmount), StatusPaidText)
-            SummaryMetricCol("المتبقي", ClanFormatters.formatIqd(summary.totalRemainingAmount), StatusPartialText)
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SummaryMetricCol("حصة الفرد", summary.formattedPerHeadShare(), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+            SummaryMetricCol("الموزع في الحصص", ClanFormatters.formatIqd(summary.totalSharesAmount), modifier = Modifier.weight(1f))
+          }
+          Spacer(Modifier.height(10.dp))
+          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SummaryMetricCol("إجمالي المحصل", ClanFormatters.formatIqd(summary.totalCollectedAmount), StatusPaidText, modifier = Modifier.weight(1f))
+            SummaryMetricCol("المتبقي الفعلي", ClanFormatters.formatIqd(summary.totalRemainingAmount), StatusPartialText, modifier = Modifier.weight(1f))
+          }
+          if (summary.totalExemptedAmount > 0L || summary.excludedPaidAmount > 0L || summary.exemptedPaidAmount > 0L) {
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              SummaryMetricCol("المعفى", ClanFormatters.formatIqd(summary.totalExemptedAmount), StatusExemptText, modifier = Modifier.weight(1f))
+              val savedExcluded = summary.excludedPaidAmount + summary.exemptedPaidAmount
+              if (savedExcluded > 0L) {
+                SummaryMetricCol(
+                  "مدفوع سابق محفوظ",
+                  ClanFormatters.formatIqd(savedExcluded),
+                  MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.weight(1f),
+                )
+              } else {
+                Spacer(Modifier.weight(1f))
+              }
+            }
           }
 
           Spacer(Modifier.height(12.dp))
@@ -332,7 +379,7 @@ fun CaseDetailScreen(
             MinimalPill("الممتنعون: ${summary.refusedCount}", containerColor = StatusUnpaidBg, contentColor = StatusUnpaidText)
             MinimalPill("المعفيون: ${summary.exemptedCount}", containerColor = StatusExemptBg, contentColor = StatusExemptText)
             MinimalPill(
-              "غير مشمولين: ${summary.notIncludedCount}",
+              "غير الداخلين: ${summary.notIncludedCount}",
               containerColor = MaterialTheme.colorScheme.surfaceVariant,
               contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -347,6 +394,7 @@ fun CaseDetailScreen(
               if (diyahCase.statusEnum != CaseStatus.CLOSED) {
                 Button(
                   onClick = { showAddMembersDialog = true },
+                  enabled = !isBusy,
                   shape = RoundedCornerShape(10.dp),
                   modifier = Modifier.testTag("case_add_members_button"),
                 ) {
@@ -354,10 +402,31 @@ fun CaseDetailScreen(
                   Spacer(Modifier.width(6.dp))
                   Text("إضافة مشمولين")
                 }
+                if (diyahCase.statusEnum == CaseStatus.OPEN && summary.includedCount > 0) {
+                  OutlinedButton(
+                    onClick = { showRecalculateConfirm = true },
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("case_recalculate_per_head_button"),
+                  ) {
+                    Text("إعادة التوزيع على الرؤوس")
+                  }
+                }
+                OutlinedButton(
+                  onClick = { showEditCaseDialog = true },
+                  enabled = !isBusy,
+                  shape = RoundedCornerShape(10.dp),
+                  modifier = Modifier.testTag("case_edit_button"),
+                ) {
+                  Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("تعديل الدية")
+                }
               }
               if (diyahCase.statusEnum != CaseStatus.COMPLETED) {
                 OutlinedButton(
                   onClick = { statusConfirmTarget = CaseStatus.COMPLETED },
+                  enabled = !isBusy,
                   shape = RoundedCornerShape(10.dp),
                 ) {
                   Text("تعيين كمكتملة")
@@ -366,14 +435,38 @@ fun CaseDetailScreen(
               if (diyahCase.statusEnum != CaseStatus.CLOSED) {
                 OutlinedButton(
                   onClick = { statusConfirmTarget = CaseStatus.CLOSED },
+                  enabled = !isBusy,
                   shape = RoundedCornerShape(10.dp),
                 ) {
                   Text("إغلاق الدية")
                 }
               }
+              if (data.profile?.isSheikhRole == true && diyahCase.statusEnum != CaseStatus.CLOSED) {
+                val cancelCheck = DiyahCaseSafety.evaluateCancelEligibility(
+                  diyahCase = diyahCase,
+                  caseMembers = allCaseMembers,
+                  payments = data.payments,
+                  isSheikhOwner = true,
+                )
+                OutlinedButton(
+                  onClick = {
+                    if (cancelCheck.canCancel) showCancelCaseDialog = true
+                    else cancelBlockedReason = cancelCheck.blockingReason
+                  },
+                  enabled = !isBusy,
+                  shape = RoundedCornerShape(10.dp),
+                  colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUnpaidText),
+                  modifier = Modifier.testTag("case_cancel_button"),
+                ) {
+                  Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(4.dp))
+                  Text("إلغاء الدية")
+                }
+              }
               if (diyahCase.statusEnum == CaseStatus.CLOSED && data.profile?.isSheikhRole == true) {
                 OutlinedButton(
                   onClick = { statusConfirmTarget = CaseStatus.OPEN },
+                  enabled = !isBusy,
                   shape = RoundedCornerShape(10.dp),
                 ) {
                   Text("إعادة فتح الدية")
@@ -408,8 +501,12 @@ fun CaseDetailScreen(
               }
               OutlinedButton(
                 onClick = {
-                  val bytes = buildCasePdfBytes(diyahCase, allCaseMembers)
-                  ExportUtils.printPdfBytes(context, "كشف_${diyahCase.referenceNumber}", bytes)
+                  runCatching {
+                    val bytes = buildCasePdfBytes(diyahCase, allCaseMembers)
+                    ExportUtils.printPdfBytes(context, "كشف_${diyahCase.referenceNumber}", bytes)
+                  }.onFailure {
+                    onShowMessage("تعذر تجهيز كشف الدية للطباعة.")
+                  }
                 },
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
@@ -534,9 +631,13 @@ fun CaseDetailScreen(
 
   if (showAddMembersDialog && diyahCase != null) {
     val allCaseMembers = data.caseMembers.filter { it.caseId == diyahCase.id }
+    val currentCountedHeads = allCaseMembers.count { it.statusEnum.isIncludedInDiyah }
     AddCaseMembersDialog(
       data = data,
+      diyahCase = diyahCase,
+      currentCountedHeads = currentCountedHeads,
       existingCaseMembers = allCaseMembers,
+      isBusy = isBusy,
       onDismiss = { showAddMembersDialog = false },
       onConfirmAdd = { drafts, selectionSummary ->
         viewModel.addMembersToCase(
@@ -556,6 +657,7 @@ fun CaseDetailScreen(
       RecordPaymentDialog(
         caseMember = cm,
         defaultReceiver = data.profile?.displayName ?: "الإدارة",
+        isBusy = isBusy,
         onDismiss = { payTargetMember = null },
         onSave = { amount, receiver, receipt, notes ->
           viewModel.recordPayment(
@@ -618,7 +720,7 @@ fun CaseDetailScreen(
               viewModel.updateCaseMemberShare(data, diyahCase, cm, parsed)
               editShareTarget = null
             },
-            enabled = parsed >= cm.paidAmount,
+            enabled = !isBusy && parsed >= cm.paidAmount,
           ) {
             Text("حفظ")
           }
@@ -634,6 +736,7 @@ fun CaseDetailScreen(
     if (diyahCase != null) {
       RefuseMemberDialog(
         caseMember = cm,
+        isBusy = isBusy,
         onDismiss = { refuseTarget = null },
         onConfirm = { reason, notes ->
           viewModel.markMemberRefused(data, diyahCase, cm, reason, notes)
@@ -648,6 +751,7 @@ fun CaseDetailScreen(
       ExemptMemberDialog(
         caseMember = cm,
         defaultApprover = data.profile?.displayName?.ifBlank { "الشيخ والإدارة" } ?: "الشيخ والإدارة",
+        isBusy = isBusy,
         onDismiss = { exemptTarget = null },
         onConfirm = { reason, approvedBy ->
           viewModel.exemptCaseMember(data, diyahCase, cm, reason, approvedBy)
@@ -661,6 +765,7 @@ fun CaseDetailScreen(
     if (diyahCase != null) {
       ExcludeMemberDialog(
         caseMember = cm,
+        isBusy = isBusy,
         onDismiss = { excludeTarget = null },
         onConfirm = { reason ->
           viewModel.excludeMemberFromCase(data, diyahCase, cm, reason)
@@ -674,6 +779,7 @@ fun CaseDetailScreen(
     if (diyahCase != null) {
       RestoreMemberDialog(
         caseMember = cm,
+        isBusy = isBusy,
         onDismiss = { restoreTarget = null },
         onConfirm = { share ->
           viewModel.restoreCaseMember(data, diyahCase, cm, share)
@@ -693,6 +799,59 @@ fun CaseDetailScreen(
         onDismiss = { statusConfirmTarget = null },
       )
     }
+  }
+
+  if (showRecalculateConfirm && diyahCase != null) {
+    val allCaseMembers = data.caseMembers.filter { it.caseId == diyahCase.id }
+    val countedCount = allCaseMembers.count { it.statusEnum.isIncludedInDiyah }
+    val expectedPerHead = if (countedCount > 0) diyahCase.targetAmount / countedCount else 0L
+    ConfirmSensitiveDialog(
+      title = "إعادة التوزيع على رأس الفرد",
+      message = "سيتم تقسيم المبلغ الإجمالي (${ClanFormatters.formatIqd(diyahCase.targetAmount)}) بالتساوي على $countedCount رأس مشمول فقط (باستثناء المعفيين وغير الداخلين) لتصبح حصة الفرد نحو ${ClanFormatters.formatIqd(expectedPerHead)}. هل تريد المتابعة؟",
+      confirmLabel = "إعادة التوزيع",
+      onConfirm = {
+        viewModel.recalculateCasePerHeadShares(data, diyahCase, allCaseMembers)
+      },
+      onDismiss = { showRecalculateConfirm = false },
+    )
+  }
+
+  if (showEditCaseDialog && diyahCase != null) {
+    EditCaseDialog(
+      diyahCase = diyahCase,
+      isBusy = isBusy,
+      onDismiss = { showEditCaseDialog = false },
+      onSave = { newTitle, newDesc, newTarget ->
+        viewModel.updateDiyahCase(data, diyahCase, newTitle, newDesc, newTarget)
+        showEditCaseDialog = false
+      },
+    )
+  }
+
+  if (showCancelCaseDialog && diyahCase != null) {
+    val caseMembersCount = data.caseMembers.count { it.caseId == diyahCase.id }
+    CancelCaseDialog(
+      diyahCase = diyahCase,
+      includedCount = caseMembersCount,
+      isBusy = isBusy,
+      onDismiss = { showCancelCaseDialog = false },
+      onConfirmCancel = { reason ->
+        showCancelCaseDialog = false
+        viewModel.cancelUncollectedCase(data, diyahCase, reason, onCancelled = onBack)
+      },
+    )
+  }
+
+  cancelBlockedReason?.let { reason ->
+    AlertDialog(
+      onDismissRequest = { cancelBlockedReason = null },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = { Text("الدية محمية من الإلغاء") },
+      text = { Text(reason) },
+      confirmButton = {
+        Button(onClick = { cancelBlockedReason = null }) { Text("حسناً") }
+      },
+    )
   }
 }
 
@@ -776,9 +935,9 @@ private fun CaseMemberRowCard(
 
     Spacer(Modifier.height(10.dp))
     if (cm.statusEnum == PaymentStatus.NOT_INCLUDED) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-          "لا تدخل ضمن إجمالي الدية",
+          "لا يُحسب ضمن عدد الرؤوس ولا في إجمالي الدية",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -790,15 +949,38 @@ private fun CaseMemberRowCard(
           )
         }
       }
-    } else {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text("الحصة: ${ClanFormatters.formatIqd(cm.shareAmount)}", style = MaterialTheme.typography.bodySmall)
-        Text("المدفوع: ${ClanFormatters.formatIqd(cm.paidAmount)}", style = MaterialTheme.typography.bodySmall, color = StatusPaidText)
+    } else if (cm.statusEnum == PaymentStatus.EXEMPTED) {
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
-          text = if (cm.statusEnum == PaymentStatus.EXEMPTED) "المتبقي: 0 (معفى)" else "المتبقي: ${ClanFormatters.formatIqd(cm.remainingAmount)}",
+          "معفى ومستبعد من عدد الرؤوس ومن حسبة الدية",
           style = MaterialTheme.typography.bodySmall,
-          color = StatusPartialText,
+          color = StatusExemptText,
         )
+        if (cm.paidAmount > 0L) {
+          Text(
+            "مدفوع سابق قبل الإعفاء: ${ClanFormatters.formatIqd(cm.paidAmount)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = StatusPaidText,
+          )
+        }
+      }
+    } else {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text("الحصة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(ClanFormatters.formatIqd(cm.shareAmount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text("المدفوع", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(ClanFormatters.formatIqd(cm.paidAmount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = StatusPaidText)
+        }
+        Column(modifier = Modifier.weight(1f)) {
+          Text("المتبقي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          Text(ClanFormatters.formatIqd(cm.remainingAmount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = StatusPartialText)
+        }
       }
     }
 
@@ -842,7 +1024,7 @@ private fun CaseMemberRowCard(
             onDismissRequest = { menuExpanded = false },
             containerColor = MaterialTheme.colorScheme.surface,
           ) {
-            if (!cm.isExcluded) {
+            if (cm.isIncludedInDiyah) {
               DropdownMenuItem(
                 text = { Text("تعديل الحصة") },
                 leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
@@ -905,8 +1087,9 @@ private fun SummaryMetricCol(
   label: String,
   value: String,
   color: Color = MaterialTheme.colorScheme.onSurface,
+  modifier: Modifier = Modifier,
 ) {
-  Column {
+  Column(modifier = modifier) {
     Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
   }
@@ -916,18 +1099,18 @@ private fun buildCasePdfBytes(diyahCase: DiyahCase, caseMembers: List<CaseMember
   val summary = DiyahMath.summarizeCase(diyahCase, caseMembers)
   return ExportUtils.generatePdfReportBytes(
     title = "كشف دية: ${diyahCase.title}",
-    subtitle = "المرجع: ${diyahCase.referenceNumber} | الحالة: ${diyahCase.statusEnum.arabicLabel}",
+    subtitle = "المرجع: ${diyahCase.referenceNumber} | الحالة: ${diyahCase.statusEnum.arabicLabel} | عدد الرؤوس المشمولة: ${summary.includedCount}",
     summaryLines = listOf(
-      "المبلغ المستهدف: ${ClanFormatters.formatIqd(diyahCase.targetAmount)} | إجمالي حصص المشمولين: ${ClanFormatters.formatIqd(summary.totalSharesAmount)}",
-      "المحصل: ${ClanFormatters.formatIqd(summary.totalCollectedAmount)} | المتبقي: ${ClanFormatters.formatIqd(summary.totalRemainingAmount)}",
-      "المدفوعون: ${summary.completedCount} | المتأخرون: ${summary.lateCount} | الممتنعون: ${summary.refusedCount} | المعفيون: ${summary.exemptedCount} | غير مشمولين: ${summary.notIncludedCount}",
+      "المبلغ الإجمالي: ${ClanFormatters.formatIqd(diyahCase.targetAmount)} | حصة الفرد: ${summary.formattedPerHeadShare()} | الموزع: ${ClanFormatters.formatIqd(summary.totalSharesAmount)}",
+      "المحصل: ${ClanFormatters.formatIqd(summary.totalCollectedAmount)} | المتبقي الفعلي: ${ClanFormatters.formatIqd(summary.totalRemainingAmount)} | المعفى: ${ClanFormatters.formatIqd(summary.totalExemptedAmount)}",
+      "الممتنعون: ${summary.refusedCount} | المعفيون: ${summary.exemptedCount} | غير الداخلين: ${summary.notIncludedCount}",
     ),
     headers = listOf("الاسم", "الفخذ", "الحصة", "المدفوع", "المتبقي", "الحالة"),
     rows = caseMembers.map { cm ->
       listOf(
         cm.memberName,
         cm.branchName,
-        ClanFormatters.formatNumber(cm.shareAmount),
+        ClanFormatters.formatNumber(cm.effectiveShareForTotals),
         ClanFormatters.formatNumber(cm.paidAmount),
         ClanFormatters.formatNumber(cm.effectiveRemainingForTotals),
         cm.statusEnum.arabicLabel,

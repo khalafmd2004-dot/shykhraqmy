@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -73,6 +74,7 @@ fun DirectoryScreen(
   val contacts = remember(data.members, normQ, selectedBranchId, selectedFamilyId) {
     data.members.filter { m ->
       m.status == MemberStatus.ACTIVE.name &&
+        (m.primaryPhone.isNotBlank() || !m.secondaryPhone.isNullOrBlank()) &&
         (selectedBranchId == null || m.branchId == selectedBranchId) &&
         (selectedFamilyId == null || m.familyId == selectedFamilyId) &&
         (normQ.isBlank() ||
@@ -80,12 +82,13 @@ fun DirectoryScreen(
           m.primaryPhone.contains(query.trim()) ||
           (m.secondaryPhone?.contains(query.trim()) == true) ||
           m.membershipNumber.lowercase().contains(query.trim().lowercase()))
-    }.sortedBy { it.fullName }
+    }.sortedBy { it.fullLineageName }
   }
   val visibleContacts = contacts.take(pageLimit)
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -126,7 +129,8 @@ fun DirectoryScreen(
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-      if (data.branches.isNotEmpty()) {
+      val visibleBranches = data.branches.filter { !it.archived || it.id == selectedBranchId }
+      if (visibleBranches.isNotEmpty()) {
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -142,7 +146,7 @@ fun DirectoryScreen(
             },
             label = "الكل (${contacts.size})",
           )
-          data.branches.forEach { br ->
+          visibleBranches.forEach { br ->
             MinimalFilterChip(
               selected = selectedBranchId == br.id,
               onClick = {
@@ -153,15 +157,17 @@ fun DirectoryScreen(
             )
           }
           if (selectedBranchId != null) {
-            data.families.filter { it.branchId == selectedBranchId }.forEach { fam ->
-              MinimalFilterChip(
-                selected = selectedFamilyId == fam.id,
-                onClick = {
-                  selectedFamilyId = if (selectedFamilyId == fam.id) null else fam.id
-                },
-                label = fam.name,
-              )
-            }
+            data.families
+              .filter { it.branchId == selectedBranchId && (!it.archived || it.id == selectedFamilyId) }
+              .forEach { fam ->
+                MinimalFilterChip(
+                  selected = selectedFamilyId == fam.id,
+                  onClick = {
+                    selectedFamilyId = if (selectedFamilyId == fam.id) null else fam.id
+                  },
+                  label = fam.name,
+                )
+              }
           }
         }
       }
@@ -183,6 +189,7 @@ fun DirectoryScreen(
           items(visibleContacts, key = { it.id }) { m ->
             val brName = data.branchesById[m.branchId]?.name ?: "-"
             val famName = data.familiesById[m.familyId]?.name ?: "-"
+            val contactPhone = m.primaryPhone.ifBlank { m.secondaryPhone.orEmpty() }
             DiwanCard(onClick = { onOpenMemberDetail(m.id) }, contentPadding = 14.dp) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -198,7 +205,7 @@ fun DirectoryScreen(
                   )
                   Spacer(Modifier.height(4.dp))
                   Text(
-                    m.primaryPhone,
+                    contactPhone,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                   )
@@ -206,8 +213,8 @@ fun DirectoryScreen(
                 Row {
                   IconButton(
                     onClick = {
-                      clipboard.setText(AnnotatedString(m.primaryPhone))
-                      onShowCopied("تم نسخ رقم ${m.fullName}")
+                      clipboard.setText(AnnotatedString(contactPhone))
+                      onShowCopied("تم نسخ رقم ${m.fullLineageName}")
                     },
                     modifier = Modifier.minimumInteractiveComponentSize(),
                   ) {
@@ -219,7 +226,7 @@ fun DirectoryScreen(
                   }
                   IconButton(
                     onClick = {
-                      val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${m.primaryPhone}"))
+                      val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$contactPhone"))
                       context.startActivity(intent)
                     },
                     modifier = Modifier.minimumInteractiveComponentSize(),

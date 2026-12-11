@@ -13,12 +13,17 @@ object ClanFormatters {
   private val dateFormat = SimpleDateFormat("yyyy/MM/dd", Locale.US)
   private val dateTimeFormat = SimpleDateFormat("yyyy/MM/dd - HH:mm", Locale.US)
 
+  const val MIN_VALID_BIRTH_DATE_MILLIS = -2_524_521_600_000L // 1890-01-01T00:00:00Z
+
   fun formatNumber(value: Long): String = numberFormat.format(value)
 
   fun formatIqd(amount: Long): String = "${numberFormat.format(amount)} د.ع"
 
   fun formatDate(millis: Long): String {
     if (millis == 0L) return "غير محدد"
+    val cal = Calendar.getInstance().apply { timeInMillis = millis }
+    val year = cal.get(Calendar.YEAR)
+    if (year in 1890..2100) return year.toString()
     return dateFormat.format(Date(millis))
   }
 
@@ -27,30 +32,49 @@ object ClanFormatters {
     return dateTimeFormat.format(date)
   }
 
+  fun hasKnownBirthDate(
+    birthDateMillis: Long,
+    referenceMillis: Long = System.currentTimeMillis(),
+  ): Boolean {
+    if (birthDateMillis == 0L || birthDateMillis < MIN_VALID_BIRTH_DATE_MILLIS) return false
+    val cal = Calendar.getInstance().apply { timeInMillis = birthDateMillis }
+    val year = cal.get(Calendar.YEAR)
+    val currentYear = Calendar.getInstance().apply { timeInMillis = referenceMillis }.get(Calendar.YEAR)
+    return year in 1890..currentYear
+  }
+
   fun calculateAgeYears(
     birthDateMillis: Long,
     referenceMillis: Long = System.currentTimeMillis(),
   ): Int {
-    if (birthDateMillis <= 0L && birthDateMillis > referenceMillis) return 0
-    val birth = Calendar.getInstance().apply { timeInMillis = birthDateMillis }
-    val ref = Calendar.getInstance().apply { timeInMillis = referenceMillis }
-    if (birth.after(ref)) return 0
-    var age = ref.get(Calendar.YEAR) - birth.get(Calendar.YEAR)
-    val refMonth = ref.get(Calendar.MONTH)
-    val birthMonth = birth.get(Calendar.MONTH)
-    if (refMonth < birthMonth ||
-      (refMonth == birthMonth && ref.get(Calendar.DAY_OF_MONTH) < birth.get(Calendar.DAY_OF_MONTH))
-    ) {
-      age--
-    }
-    return age.coerceAtLeast(0)
+    if (!hasKnownBirthDate(birthDateMillis, referenceMillis)) return 0
+    val birthCal = Calendar.getInstance().apply { timeInMillis = birthDateMillis }
+    val refCal = Calendar.getInstance().apply { timeInMillis = referenceMillis }
+    val birthYear = birthCal.get(Calendar.YEAR)
+    val refYear = refCal.get(Calendar.YEAR)
+    if (birthYear > refYear) return 0
+    return (refYear - birthYear).coerceAtLeast(0)
   }
 
   fun isAdult(
     birthDateMillis: Long,
     adultThreshold: Int,
     referenceMillis: Long = System.currentTimeMillis(),
-  ): Boolean = calculateAgeYears(birthDateMillis, referenceMillis) >= adultThreshold
+  ): Boolean {
+    if (!hasKnownBirthDate(birthDateMillis, referenceMillis)) return false
+    return calculateAgeYears(birthDateMillis, referenceMillis) >= adultThreshold
+  }
+
+  fun formatAgeLabel(
+    birthDateMillis: Long,
+    adultThreshold: Int,
+    referenceMillis: Long = System.currentTimeMillis(),
+  ): String {
+    if (!hasKnownBirthDate(birthDateMillis, referenceMillis)) return "غير محدد"
+    val age = calculateAgeYears(birthDateMillis, referenceMillis)
+    val cls = if (age >= adultThreshold) "بالغ" else "غير بالغ"
+    return "$age سنة ($cls)"
+  }
 
   fun generateMembershipNumber(existingNumbers: Set<String>): String {
     var seq = 1001
@@ -74,6 +98,8 @@ object ClanFormatters {
 
   fun normalizeArabic(text: String): String =
     text.trim()
+      .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640]"), "")
+      .replace(Regex("\\s+"), " ")
       .replace("أ", "ا")
       .replace("إ", "ا")
       .replace("آ", "ا")
@@ -81,40 +107,69 @@ object ClanFormatters {
       .replace("ى", "ي")
       .lowercase(Locale.ROOT)
 
-  fun findPotentialDuplicates(
+  fun findDuplicateMembersByName(
     fullName: String,
-    fatherName: String,
-    birthDateMillis: Long,
     existingMembers: List<Member>,
     excludeMemberId: String? = null,
   ): List<Member> {
     val normName = normalizeArabic(fullName)
-    val normFather = normalizeArabic(fatherName)
     if (normName.isBlank()) return emptyList()
-    val targetDateStr = formatDate(birthDateMillis)
     return existingMembers.filter { m ->
-      m.id != excludeMemberId &&
-        normalizeArabic(m.fullName) == normName &&
-        (normFather.isBlank() || normalizeArabic(m.fatherName) == normFather) &&
-        formatDate(m.birthDateMillis) == targetDateStr
+      m.id != excludeMemberId && normalizeArabic(m.fullLineageName) == normName
+    }
+  }
+
+  fun parseBirthYearInput(yearStr: String): Long? {
+    val clean = yearStr.trim()
+    val year = clean.toIntOrNull() ?: return null
+    val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+    if (year !in 1890..currentYear) return null
+    return try {
+      Calendar.getInstance().apply {
+        isLenient = false
+        clear()
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, 0)
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    } catch (_: Exception) {
+      null
     }
   }
 
   fun parseBirthDateInput(yyyyMmDd: String): Long? {
-    val parts = yyyyMmDd.trim().split("-", "/", ".")
+    val clean = yyyyMmDd.trim()
+    if (clean.length == 4 && clean.all { it.isDigit() }) {
+      return parseBirthYearInput(clean)
+    }
+    val parts = clean.split("-", "/", ".")
+    if (parts.size == 1) {
+      return parseBirthYearInput(parts[0])
+    }
     if (parts.size != 3) return null
     val year = parts[0].toIntOrNull() ?: return null
     val month = parts[1].toIntOrNull() ?: return null
     val day = parts[2].toIntOrNull() ?: return null
-    if (year !in 1900..2035 || month !in 1..12 || day !in 1..31) return null
-    return Calendar.getInstance().apply {
-      set(Calendar.YEAR, year)
-      set(Calendar.MONTH, month - 1)
-      set(Calendar.DAY_OF_MONTH, day)
-      set(Calendar.HOUR_OF_DAY, 12)
-      set(Calendar.MINUTE, 0)
-      set(Calendar.SECOND, 0)
-      set(Calendar.MILLISECOND, 0)
-    }.timeInMillis
+    val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+    if (year !in 1890..currentYear || month !in 1..12 || day !in 1..31) return null
+    return try {
+      Calendar.getInstance().apply {
+        isLenient = false
+        clear()
+        set(Calendar.YEAR, year)
+        set(Calendar.MONTH, month - 1)
+        set(Calendar.DAY_OF_MONTH, day)
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+      }.timeInMillis
+    } catch (_: Exception) {
+      null
+    }
   }
 }

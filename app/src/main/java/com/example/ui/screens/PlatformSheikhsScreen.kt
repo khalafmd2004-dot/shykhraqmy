@@ -2,10 +2,12 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +80,7 @@ fun PlatformSheikhsScreen(
   onCreateSheikhInvite: (email: String, sheikhName: String, tribeName: String) -> Unit,
   onRevokeInvite: (StaffInvite) -> Unit,
   onToggleSheikhStatus: (UserProfile, Boolean) -> Unit,
+  onOpenAppUpdates: (() -> Unit)? = null,
   onBack: () -> Unit,
 ) {
   val isPlatformOwner = data.isPlatformOwner
@@ -101,6 +105,7 @@ fun PlatformSheikhsScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -211,41 +216,94 @@ fun PlatformSheikhsScreen(
             Spacer(Modifier.width(8.dp))
             Text("دعوة شيخ وعشيرة جديدة")
           }
+          if (onOpenAppUpdates != null) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+              onClick = onOpenAppUpdates,
+              enabled = !isBusy,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("platform_open_app_updates_button"),
+            ) {
+              Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(8.dp))
+              Text("إدارة تحديثات وإصدارات التطبيق")
+            }
+          }
         }
       }
 
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          StatTile(
-            title = "شيوخ نشطون",
-            value = activeSheikhsCount.toString(),
-            icon = Icons.Outlined.CheckCircle,
-            subtitle = "دواوين مفعّلة",
-            accentBg = StatusPaidBg,
-            accentTint = StatusPaidText,
-            modifier = Modifier.weight(1f),
-          )
-          StatTile(
-            title = "دعوات معلقة",
-            value = pendingSheikhInvites.size.toString(),
-            icon = Icons.Outlined.PersonAdd,
-            subtitle = "بانتظار الدخول",
-            accentBg = GoldSoftBg,
-            accentTint = GoldDeepText,
-            modifier = Modifier.weight(1f),
-          )
-          StatTile(
-            title = "حسابات موقوفة",
-            value = suspendedSheikhsCount.toString(),
-            icon = Icons.Outlined.Block,
-            subtitle = "مقيّدة مؤقتاً",
-            accentBg = StatusUnpaidBg,
-            accentTint = StatusUnpaidText,
-            modifier = Modifier.weight(1f),
-          )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+          if (maxWidth < 380.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                StatTile(
+                  title = "شيوخ نشطون",
+                  value = activeSheikhsCount.toString(),
+                  icon = Icons.Outlined.CheckCircle,
+                  subtitle = "دواوين مفعّلة",
+                  accentBg = StatusPaidBg,
+                  accentTint = StatusPaidText,
+                  modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                  title = "دعوات معلقة",
+                  value = pendingSheikhInvites.size.toString(),
+                  icon = Icons.Outlined.PersonAdd,
+                  subtitle = "بانتظار الدخول",
+                  accentBg = GoldSoftBg,
+                  accentTint = GoldDeepText,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+              StatTile(
+                title = "حسابات موقوفة",
+                value = suspendedSheikhsCount.toString(),
+                icon = Icons.Outlined.Block,
+                subtitle = "مقيّدة مؤقتاً",
+                accentBg = StatusUnpaidBg,
+                accentTint = StatusUnpaidText,
+              )
+            }
+          } else {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              StatTile(
+                title = "شيوخ نشطون",
+                value = activeSheikhsCount.toString(),
+                icon = Icons.Outlined.CheckCircle,
+                subtitle = "دواوين مفعّلة",
+                accentBg = StatusPaidBg,
+                accentTint = StatusPaidText,
+                modifier = Modifier.weight(1f),
+              )
+              StatTile(
+                title = "دعوات معلقة",
+                value = pendingSheikhInvites.size.toString(),
+                icon = Icons.Outlined.PersonAdd,
+                subtitle = "بانتظار الدخول",
+                accentBg = GoldSoftBg,
+                accentTint = GoldDeepText,
+                modifier = Modifier.weight(1f),
+              )
+              StatTile(
+                title = "حسابات موقوفة",
+                value = suspendedSheikhsCount.toString(),
+                icon = Icons.Outlined.Block,
+                subtitle = "مقيّدة مؤقتاً",
+                accentBg = StatusUnpaidBg,
+                accentTint = StatusUnpaidText,
+                modifier = Modifier.weight(1f),
+              )
+            }
+          }
         }
       }
 
@@ -370,6 +428,7 @@ fun PlatformSheikhsScreen(
 
   if (showInviteDialog) {
     InviteSheikhDialog(
+      isBusy = isBusy,
       onDismiss = { showInviteDialog = false },
       onConfirm = { email, sheikhName, tribeName ->
         onCreateSheikhInvite(email, sheikhName, tribeName)
@@ -408,6 +467,7 @@ fun PlatformSheikhsScreen(
 
 @Composable
 private fun InviteSheikhDialog(
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (email: String, sheikhName: String, tribeName: String) -> Unit,
 ) {
@@ -475,6 +535,7 @@ private fun InviteSheikhDialog(
             else -> onConfirm(email.trim(), sheikhName.trim(), tribeName.trim())
           }
         },
+        enabled = !isBusy,
         modifier = Modifier.testTag("invite_sheikh_confirm_button"),
       ) {
         Text("إرسال الدعوة")

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,12 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Assessment
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -44,14 +48,17 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -62,6 +69,7 @@ import com.example.model.PaymentStatus
 import com.example.model.PaymentType
 import com.example.ui.components.DiwanCard
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.KeyValueRow
 import com.example.ui.components.MinimalDiyahSummaryChart
 import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.StatTile
@@ -69,6 +77,7 @@ import com.example.ui.theme.StatusPaidBg
 import com.example.ui.theme.StatusPaidText
 import com.example.ui.theme.StatusPartialBg
 import com.example.ui.theme.StatusPartialText
+import com.example.ui.theme.StatusUnpaidText
 import com.example.util.ClanFormatters
 import com.example.util.ExportUtils
 import com.example.viewmodel.DiwanWorkspaceData
@@ -99,6 +108,7 @@ fun ReportsScreen(
   var diyahPaymentFilter by remember { mutableStateOf<PaymentStatus?>(null) }
   var fromDateInput by remember { mutableStateOf("") }
   var toDateInput by remember { mutableStateOf("") }
+  var pickingFromDate by remember { mutableStateOf<Boolean?>(null) }
   var pageLimit by remember { mutableIntStateOf(30) }
 
   val adultThreshold = data.settings.adultAgeThreshold.toInt().coerceIn(10, 30)
@@ -116,7 +126,8 @@ fun ReportsScreen(
         (selectedFamilyId == null || m.familyId == selectedFamilyId) &&
         when (memberCategoryFilter) {
           "ADULT" -> ClanFormatters.isAdult(m.birthDateMillis, adultThreshold)
-          "MINOR" -> !ClanFormatters.isAdult(m.birthDateMillis, adultThreshold)
+          "MINOR" -> ClanFormatters.hasKnownBirthDate(m.birthDateMillis) && !ClanFormatters.isAdult(m.birthDateMillis, adultThreshold)
+          "UNKNOWN" -> !ClanFormatters.hasKnownBirthDate(m.birthDateMillis)
           else -> true
         }
     }
@@ -157,8 +168,14 @@ fun ReportsScreen(
 
   val memberContributions = remember(data.caseMembers) {
     data.caseMembers.groupBy { it.memberId }.mapValues { (_, list) ->
-      list.sumOf { it.paidAmount }
+      list.sumOf { it.effectiveCollectedForTotals }
     }
+  }
+
+  val hasExportData = when (activeTab) {
+    ReportTab.MEMBERS -> filteredMembers.isNotEmpty()
+    ReportTab.DIYAH -> activeCase != null && filteredCaseMembers.isNotEmpty()
+    ReportTab.PAYMENTS -> filteredPayments.isNotEmpty()
   }
 
   val csvSaver = rememberLauncherForActivityResult(
@@ -178,28 +195,45 @@ fun ReportsScreen(
         }
         ReportTab.PAYMENTS -> ExportUtils.buildPaymentsCsv(filteredPayments)
       }
-      context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
-      onShowMessage("تم حفظ ملف التقرير (CSV) بنجاح")
+      if (csv.isBlank()) {
+        onShowMessage("لا توجد بيانات مطابقة للتصدير في العرض الحالي.")
+      } else {
+        runCatching {
+          context.contentResolver.openOutputStream(uri)?.use { it.write(csv.toByteArray(Charsets.UTF_8)) }
+            ?: error("تعذر فتح مسار الحفظ")
+        }.onSuccess {
+          onShowMessage("تم حفظ ملف التقرير (CSV) بنجاح")
+        }.onFailure {
+          onShowMessage("تعذر حفظ ملف التقرير (CSV).")
+        }
+      }
     }
   }
 
   fun buildCurrentPdf(): ByteArray {
     return when (activeTab) {
       ReportTab.MEMBERS -> {
+        val unknownCount = filteredMembers.count { !ClanFormatters.hasKnownBirthDate(it.birthDateMillis) }
         val adultsCount = filteredMembers.count { ClanFormatters.isAdult(it.birthDateMillis, adultThreshold) }
+        val minorsCount = (filteredMembers.size - adultsCount - unknownCount).coerceAtLeast(0)
         ExportUtils.generatePdfReportBytes(
           title = "كشف أفراد العشيرة",
-          subtitle = "العدد الكلي: ${filteredMembers.size} | البالغون: $adultsCount | غير البالغين: ${filteredMembers.size - adultsCount}",
+          subtitle = "العدد الكلي: ${filteredMembers.size} | البالغون: $adultsCount | غير البالغين: $minorsCount | غير محدد التاريخ: $unknownCount",
           summaryLines = listOf(
             "سن البلوغ المعتمد: $adultThreshold سنة",
-            "تصنيف التقرير: ${when (memberCategoryFilter) { "ADULT" -> "البالغون فقط"; "MINOR" -> "غير البالغين فقط"; else -> "الجميع" }}",
+            "تصنيف التقرير: ${when (memberCategoryFilter) { "ADULT" -> "البالغون فقط"; "MINOR" -> "غير البالغين فقط"; "UNKNOWN" -> "غير محدد التاريخ"; else -> "الجميع" }}",
           ),
           headers = listOf("العضوية", "الاسم الكامل", "الفخذ والعائلة", "العمر", "الهاتف"),
           rows = filteredMembers.map { m ->
-            val age = ClanFormatters.calculateAgeYears(m.birthDateMillis)
             val br = data.branchesById[m.branchId]?.name ?: "-"
             val fam = data.familiesById[m.familyId]?.name ?: "-"
-            listOf(m.membershipNumber, m.fullLineageName, "$br - $fam", "$age سنة", m.primaryPhone)
+            listOf(
+              m.membershipNumber,
+              m.fullLineageName,
+              "$br - $fam",
+              ClanFormatters.formatAgeLabel(m.birthDateMillis, adultThreshold),
+              m.primaryPhone,
+            )
           },
         )
       }
@@ -208,11 +242,11 @@ fun ReportsScreen(
         val summary = com.example.util.DiyahMath.summarizeCase(c, filteredCaseMembers)
         ExportUtils.generatePdfReportBytes(
           title = c?.title ?: "تقرير الدية",
-          subtitle = "المرجع: ${c?.referenceNumber ?: "-"} | المشمولون: ${summary.includedCount}",
+          subtitle = "المرجع: ${c?.referenceNumber ?: "-"} | عدد الرؤوس المشمولة: ${summary.includedCount}",
           summaryLines = listOf(
-            "المبلغ المستهدف: ${ClanFormatters.formatIqd(c?.targetAmount ?: 0L)}",
-            "إجمالي حصص المشمولين: ${ClanFormatters.formatIqd(summary.totalSharesAmount)}",
-            "المحصل: ${ClanFormatters.formatIqd(summary.totalCollectedAmount)} | المتبقي: ${ClanFormatters.formatIqd(summary.totalRemainingAmount)}",
+            "المبلغ الإجمالي: ${ClanFormatters.formatIqd(c?.targetAmount ?: 0L)} | حصة الفرد: ${summary.formattedPerHeadShare()} | الموزع: ${ClanFormatters.formatIqd(summary.totalSharesAmount)}",
+            "المحصل: ${ClanFormatters.formatIqd(summary.totalCollectedAmount)} | المتبقي الفعلي: ${ClanFormatters.formatIqd(summary.totalRemainingAmount)} | المعفى: ${ClanFormatters.formatIqd(summary.totalExemptedAmount)}",
+            "الممتنعون: ${summary.refusedCount} | المعفيون: ${summary.exemptedCount} | غير الداخلين: ${summary.notIncludedCount}",
           ),
           headers = listOf("الاسم", "الفخذ", "الحصة", "المدفوع", "المتبقي", "الحالة"),
           rows = filteredCaseMembers.map { cm ->
@@ -394,7 +428,13 @@ fun ReportsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             OutlinedButton(
-              onClick = { csvSaver.launch("diwan_report_${activeTab.name.lowercase()}.csv") },
+              onClick = {
+                if (!hasExportData) {
+                  onShowMessage("لا توجد بيانات مطابقة للتصدير في العرض الحالي.")
+                } else {
+                  csvSaver.launch("diwan_report_${activeTab.name.lowercase()}.csv")
+                }
+              },
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier
                 .weight(1f)
@@ -406,13 +446,21 @@ fun ReportsScreen(
             }
             Button(
               onClick = {
-                val bytes = buildCurrentPdf()
-                ExportUtils.shareBytes(
-                  context,
-                  "diwan_report_${activeTab.name.lowercase()}.pdf",
-                  "application/pdf",
-                  bytes,
-                )
+                if (!hasExportData) {
+                  onShowMessage("لا توجد بيانات مطابقة للتصدير في العرض الحالي.")
+                } else {
+                  runCatching {
+                    val bytes = buildCurrentPdf()
+                    ExportUtils.shareBytes(
+                      context,
+                      "diwan_report_${activeTab.name.lowercase()}.pdf",
+                      "application/pdf",
+                      bytes,
+                    )
+                  }.onFailure {
+                    onShowMessage("تعذر إنشاء أو مشاركة ملف PDF.")
+                  }
+                }
               },
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier
@@ -425,8 +473,16 @@ fun ReportsScreen(
             }
             OutlinedButton(
               onClick = {
-                val bytes = buildCurrentPdf()
-                ExportUtils.printPdfBytes(context, "تقرير الديوان", bytes)
+                if (!hasExportData) {
+                  onShowMessage("لا توجد بيانات مطابقة للطباعة في العرض الحالي.")
+                } else {
+                  runCatching {
+                    val bytes = buildCurrentPdf()
+                    ExportUtils.printPdfBytes(context, "تقرير الديوان", bytes)
+                  }.onFailure {
+                    onShowMessage("تعذر بدء طباعة التقرير.")
+                  }
+                }
               },
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.testTag("report_print"),
@@ -460,6 +516,11 @@ fun ReportsScreen(
                   onClick = { memberCategoryFilter = "MINOR" },
                   label = "غير البالغين",
                 )
+                MinimalFilterChip(
+                  selected = memberCategoryFilter == "UNKNOWN",
+                  onClick = { memberCategoryFilter = "UNKNOWN" },
+                  label = "غير محدد التاريخ",
+                )
               }
             }
             val visibleMembers = filteredMembers.take(pageLimit)
@@ -473,8 +534,7 @@ fun ReportsScreen(
               }
             } else {
               items(visibleMembers, key = { "rep_m_${it.id}" }) { m ->
-                val age = ClanFormatters.calculateAgeYears(m.birthDateMillis)
-                val isAdult = age >= adultThreshold
+                val ageLabel = ClanFormatters.formatAgeLabel(m.birthDateMillis, adultThreshold)
                 val totalPaid = memberContributions[m.id] ?: 0L
                 val br = data.branchesById[m.branchId]?.name ?: "-"
                 val fam = data.familiesById[m.familyId]?.name ?: "-"
@@ -491,7 +551,7 @@ fun ReportsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                       )
                       Text(
-                        "$age سنة (${if (isAdult) "بالغ" else "غير بالغ"}) • ${m.primaryPhone}",
+                        if (m.primaryPhone.isNotBlank()) "$ageLabel • ${m.primaryPhone}" else ageLabel,
                         style = MaterialTheme.typography.bodySmall,
                       )
                     }
@@ -590,29 +650,35 @@ fun ReportsScreen(
                 data.caseMembers.filter { it.caseId == activeCase.id },
               )
               item {
-                DiwanCard(contentPadding = 14.dp) {
+                DiwanCard(contentPadding = 16.dp) {
                   Text(
                     "ملخص ${activeCase.title} (${activeCase.statusEnum.arabicLabel})",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                   )
-                  Spacer(Modifier.height(6.dp))
-                  Text("المبلغ المستهدف: ${ClanFormatters.formatIqd(activeCase.targetAmount)}")
-                  Text("إجمالي الحصص: ${ClanFormatters.formatIqd(allActiveSummary.totalSharesAmount)}")
-                  Text(
-                    "المحصل: ${ClanFormatters.formatIqd(allActiveSummary.totalCollectedAmount)}",
-                    color = StatusPaidText,
-                    fontWeight = FontWeight.Bold,
+                  Spacer(Modifier.height(8.dp))
+                  KeyValueRow("المبلغ الإجمالي", ClanFormatters.formatIqd(activeCase.targetAmount))
+                  KeyValueRow("عدد الرؤوس المشمولة", "${allActiveSummary.includedCount} رأس")
+                  KeyValueRow("حصة الفرد", allActiveSummary.formattedPerHeadShare())
+                  KeyValueRow("الموزع في الحصص", ClanFormatters.formatIqd(allActiveSummary.totalSharesAmount))
+                  KeyValueRow("إجمالي المحصل", ClanFormatters.formatIqd(allActiveSummary.totalCollectedAmount), valueColor = StatusPaidText)
+                  KeyValueRow("المتبقي الفعلي", ClanFormatters.formatIqd(allActiveSummary.totalRemainingAmount), valueColor = StatusPartialText)
+                  KeyValueRow("الممتنعون", "${allActiveSummary.refusedCount} فرد (${ClanFormatters.formatIqd(allActiveSummary.refusedRemainingAmount)})")
+                  KeyValueRow("المعفيون", "${allActiveSummary.exemptedCount} فرد (${ClanFormatters.formatIqd(allActiveSummary.totalExemptedAmount)})")
+                  val savedExcludedTotal = allActiveSummary.excludedPaidAmount + allActiveSummary.exemptedPaidAmount
+                  KeyValueRow(
+                    label = "غير الداخلين في الدية",
+                    value = "${allActiveSummary.notIncludedCount} فرد",
+                    showDivider = savedExcludedTotal > 0L,
                   )
-                  Text(
-                    "المتبقي: ${ClanFormatters.formatIqd(allActiveSummary.totalRemainingAmount)}",
-                    color = StatusPartialText,
-                  )
-                  Text(
-                    "المدفوعون: ${allActiveSummary.completedCount} | المتأخرون: ${allActiveSummary.lateCount} | الممتنعون: ${allActiveSummary.refusedCount} | المعفيون: ${allActiveSummary.exemptedCount} | غير مشمولين: ${allActiveSummary.notIncludedCount}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
+                  if (savedExcludedTotal > 0L) {
+                    KeyValueRow(
+                      label = "مدفوعات سابقة محفوظة (غير مشمولين/معفيين)",
+                      value = ClanFormatters.formatIqd(savedExcludedTotal),
+                      valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                      showDivider = false,
+                    )
+                  }
                 }
               }
               items(visibleCaseMembers, key = { "rep_cm_${it.id}" }) { cm ->
@@ -649,8 +715,28 @@ fun ReportsScreen(
 
           ReportTab.PAYMENTS -> {
             item {
+              val fromInvalid = fromDateInput.isNotBlank() && fromMillis == null
+              val toInvalid = toDateInput.isNotBlank() && toMillis == null
+              val reversedRange = fromMillis != null && toMillis != null && fromMillis > toMillis
               DiwanCard(contentPadding = 14.dp) {
-                Text("تصفية حسب التاريخ (YYYY-MM-DD)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Text("تصفية حسب التاريخ (YYYY-MM-DD)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                  if (fromDateInput.isNotBlank() || toDateInput.isNotBlank()) {
+                    TextButton(
+                      onClick = {
+                        fromDateInput = ""
+                        toDateInput = ""
+                      },
+                      modifier = Modifier.testTag("report_clear_dates"),
+                    ) {
+                      Text("مسح")
+                    }
+                  }
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                   OutlinedTextField(
@@ -658,7 +744,13 @@ fun ReportsScreen(
                     onValueChange = { fromDateInput = it },
                     label = { Text("من تاريخ") },
                     placeholder = { Text("2025-01-01") },
-                    modifier = Modifier.weight(1f),
+                    isError = fromInvalid || reversedRange,
+                    trailingIcon = {
+                      IconButton(onClick = { pickingFromDate = true }) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = "اختيار تاريخ البداية")
+                      }
+                    },
+                    modifier = Modifier.weight(1f).testTag("report_from_date_input"),
                     singleLine = true,
                   )
                   OutlinedTextField(
@@ -666,8 +758,31 @@ fun ReportsScreen(
                     onValueChange = { toDateInput = it },
                     label = { Text("إلى تاريخ") },
                     placeholder = { Text("2026-12-31") },
-                    modifier = Modifier.weight(1f),
+                    isError = toInvalid || reversedRange,
+                    trailingIcon = {
+                      IconButton(onClick = { pickingFromDate = false }) {
+                        Icon(Icons.Outlined.CalendarMonth, contentDescription = "اختيار تاريخ النهاية")
+                      }
+                    },
+                    modifier = Modifier.weight(1f).testTag("report_to_date_input"),
                     singleLine = true,
+                  )
+                }
+                if (fromInvalid || toInvalid) {
+                  Spacer(Modifier.height(4.dp))
+                  Text(
+                    text = "صيغة التاريخ غير صحيحة. استخدم YYYY-MM-DD (مثال: 2026-01-15).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusUnpaidText,
+                    modifier = Modifier.testTag("report_date_error"),
+                  )
+                } else if (reversedRange) {
+                  Spacer(Modifier.height(4.dp))
+                  Text(
+                    text = "تنبيه: تاريخ البداية أحدث من تاريخ النهاية.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusUnpaidText,
+                    modifier = Modifier.testTag("report_date_error"),
                   )
                 }
               }
@@ -720,9 +835,36 @@ fun ReportsScreen(
     }
   }
 
+  pickingFromDate?.let { isFrom ->
+    val initialSelected = if (isFrom) fromMillis else toMillis
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialSelected)
+    DatePickerDialog(
+      onDismissRequest = { pickingFromDate = null },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            datePickerState.selectedDateMillis?.let { pickedMillis ->
+              val formatted = ClanFormatters.formatDate(pickedMillis).replace("/", "-")
+              if (isFrom) fromDateInput = formatted else toDateInput = formatted
+            }
+            pickingFromDate = null
+          },
+        ) {
+          Text("اختيار")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pickingFromDate = null }) { Text("إلغاء") }
+      },
+    ) {
+      DatePicker(state = datePickerState)
+    }
+  }
+
   if (showTopBar) {
     Scaffold(
       containerColor = MaterialTheme.colorScheme.background,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
       topBar = {
         Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
           TopAppBar(

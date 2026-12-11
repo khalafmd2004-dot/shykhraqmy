@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.DiwanRepository
 import com.example.model.CaseMember
+import com.example.model.DiyahCase
 import com.example.model.Member
 import com.example.model.MemberStatus
 import com.example.model.Payment
@@ -67,6 +69,7 @@ import com.example.viewmodel.DiwanWorkspaceData
 internal fun RecordPaymentDialog(
   caseMember: CaseMember,
   defaultReceiver: String,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onSave: (Long, String, String?, String?) -> Unit,
 ) {
@@ -129,7 +132,7 @@ internal fun RecordPaymentDialog(
     confirmButton = {
       Button(
         onClick = { onSave(amount, receiver, receipt.ifBlank { null }, notes.ifBlank { null }) },
-        enabled = valid,
+        enabled = valid && !isBusy,
         modifier = Modifier.testTag("payment_save_button"),
       ) {
         Text("حفظ الدفعة")
@@ -275,6 +278,7 @@ internal fun PaymentHistorySheet(
 @Composable
 internal fun RefuseMemberDialog(
   caseMember: CaseMember,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (String, String?) -> Unit,
 ) {
@@ -287,7 +291,7 @@ internal fun RefuseMemberDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          "تبقى حصة «${caseMember.memberName}» (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) ضمن المبالغ المتبقية غير المحصلة.",
+          "تبقى حصة «${caseMember.memberName}» (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) ضمن عدد الرؤوس والمبالغ المتبقية غير المحصلة.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -308,7 +312,7 @@ internal fun RefuseMemberDialog(
     confirmButton = {
       Button(
         onClick = { onConfirm(reason.trim(), notes.trim().ifBlank { null }) },
-        enabled = reason.trim().length >= 2,
+        enabled = !isBusy && reason.trim().length >= 2,
         colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
         modifier = Modifier.testTag("refusal_confirm_button"),
       ) {
@@ -325,6 +329,7 @@ internal fun RefuseMemberDialog(
 internal fun ExemptMemberDialog(
   caseMember: CaseMember,
   defaultApprover: String,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (String, String) -> Unit,
 ) {
@@ -337,7 +342,7 @@ internal fun ExemptMemberDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          "سيتم تصفير المبلغ المتبقي (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) مع حفظ سجل المدفوعات السابقة وتوثيق القرار.",
+          "سيُستبعد الفرد من عدد الرؤوس ومن حسبة الدية ويُصفر المتبقي (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) مع حفظ سجل المدفوعات السابقة وتوثيق القرار.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -359,7 +364,7 @@ internal fun ExemptMemberDialog(
     confirmButton = {
       Button(
         onClick = { onConfirm(reason.trim(), approvedBy.trim()) },
-        enabled = reason.trim().length >= 2 && approvedBy.trim().length >= 2,
+        enabled = !isBusy && reason.trim().length >= 2 && approvedBy.trim().length >= 2,
         modifier = Modifier.testTag("exempt_confirm_button"),
       ) {
         Text("اعتماد الإعفاء")
@@ -374,6 +379,7 @@ internal fun ExemptMemberDialog(
 @Composable
 internal fun ExcludeMemberDialog(
   caseMember: CaseMember,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (String) -> Unit,
 ) {
@@ -386,9 +392,9 @@ internal fun ExcludeMemberDialog(
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           if (caseMember.paidAmount > 0L) {
-            "سيُستبعد «${caseMember.memberName}» من إجمالي الدية، وتبقى مدفوعاته السابقة (${ClanFormatters.formatIqd(caseMember.paidAmount)}) محفوظة في السجل."
+            "سيُستبعد «${caseMember.memberName}» من عدد الرؤوس وإجمالي الدية، وتبقى مدفوعاته السابقة (${ClanFormatters.formatIqd(caseMember.paidAmount)}) محفوظة في السجل."
           } else {
-            "سيُصنّف «${caseMember.memberName}» كغير مشمول بالدية ولن تُحتسب عليه حصة ضمن إجمالي هذه الدية."
+            "سيُصنّف «${caseMember.memberName}» كغير مشمول بالدية ولن يُحسب ضمن عدد الرؤوس أو إجمالي هذه الدية."
           },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -404,6 +410,7 @@ internal fun ExcludeMemberDialog(
     confirmButton = {
       Button(
         onClick = { onConfirm(reason.trim().ifBlank { "استبعاد إداري" }) },
+        enabled = !isBusy,
         colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
         modifier = Modifier.testTag("exclude_confirm_button"),
       ) {
@@ -419,6 +426,7 @@ internal fun ExcludeMemberDialog(
 @Composable
 internal fun RestoreMemberDialog(
   caseMember: CaseMember,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (Long) -> Unit,
 ) {
@@ -431,7 +439,7 @@ internal fun RestoreMemberDialog(
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-          "سيتم تصنيف الفرد كمشمول بالدية مجدداً. المدفوع سابقاً: ${ClanFormatters.formatIqd(caseMember.paidAmount)}.",
+          "سيتم تصنيف الفرد كرأس مشمول بالدية مجدداً. المدفوع سابقاً: ${ClanFormatters.formatIqd(caseMember.paidAmount)}.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -448,7 +456,7 @@ internal fun RestoreMemberDialog(
     confirmButton = {
       Button(
         onClick = { onConfirm(parsed) },
-        enabled = parsed >= caseMember.paidAmount,
+        enabled = !isBusy && parsed >= caseMember.paidAmount,
       ) {
         Text("إعادة الشمول")
       }
@@ -463,7 +471,10 @@ internal fun RestoreMemberDialog(
 @Composable
 internal fun AddCaseMembersDialog(
   data: DiwanWorkspaceData,
+  diyahCase: DiyahCase,
+  currentCountedHeads: Int,
   existingCaseMembers: List<CaseMember>,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirmAdd: (List<DiwanRepository.MemberShareDraft>, String) -> Unit,
 ) {
@@ -473,20 +484,24 @@ internal fun AddCaseMembersDialog(
   val paidByMemberId = remember(existingCaseMembers) {
     existingCaseMembers.associate { it.memberId to it.paidAmount }
   }
-  val eligibleMembers: List<Member> = remember(data.members, currentlyIncludedIds) {
-    data.members.filter { m ->
-      m.status == MemberStatus.ACTIVE.name && m.id !in currentlyIncludedIds
-    }.sortedBy { it.fullName }
+  val eligibleMembers: List<Member> = remember(data.members, data.branchesById, data.familiesById, currentlyIncludedIds) {
+    DiyahParticipantSelection.filterActiveEligibleMembers(data.members, data.branchesById, data.familiesById)
+      .filter { it.id !in currentlyIncludedIds }
   }
+  val activeBranches = remember(data.branches) { data.branches.filter { !it.archived } }
+  val activeFamilies = remember(data.families) { data.families.filter { !it.archived } }
   val branchNamesById = remember(data.branches) { data.branches.associate { it.id to it.name } }
   val familyNamesById = remember(data.families) { data.families.associate { it.id to it.name } }
 
+  val initialShare = if (currentCountedHeads > 0) diyahCase.targetAmount / currentCountedHeads.toLong() else 0L
   var selection by remember { mutableStateOf(DiyahParticipantSelection()) }
-  var uniformShareText by remember { mutableStateOf("") }
+  var uniformShareText by remember { mutableStateOf(if (initialShare > 0L) initialShare.toString() else "") }
   val resolved = remember(eligibleMembers, selection) {
     selection.resolveIncludedMembers(eligibleMembers)
   }
   val shareLong = uniformShareText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+  val projectedHeads = currentCountedHeads + resolved.size
+  val suggestedPerHeadAfterAdd = if (projectedHeads > 0) diyahCase.targetAmount / projectedHeads.toLong() else 0L
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -495,6 +510,7 @@ internal fun AddCaseMembersDialog(
     Scaffold(
       modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(12.dp),
       containerColor = MaterialTheme.colorScheme.background,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
       topBar = {
         Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
           TopAppBar(
@@ -520,8 +536,8 @@ internal fun AddCaseMembersDialog(
       ) {
         ParticipantSelectorPanel(
           eligibleMembers = eligibleMembers,
-          branches = data.branches,
-          families = data.families,
+          branches = activeBranches,
+          families = activeFamilies,
           branchesById = data.branchesById,
           familiesById = data.familiesById,
           selection = selection,
@@ -536,17 +552,28 @@ internal fun AddCaseMembersDialog(
             .padding(16.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          OutlinedTextField(
-            value = uniformShareText,
-            onValueChange = { uniformShareText = it.filter { ch -> ch.isDigit() } },
-            label = { Text("حصة كل فرد مضاف (د.ع)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            supportingText = {
-              if (shareLong > 0L) Text(ClanFormatters.formatIqd(shareLong))
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("add_case_members_share_input"),
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            OutlinedTextField(
+              value = uniformShareText,
+              onValueChange = { uniformShareText = it.filter { ch -> ch.isDigit() } },
+              label = { Text("حصة كل رأس مضاف (د.ع)") },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+              supportingText = {
+                if (shareLong > 0L) Text(ClanFormatters.formatIqd(shareLong))
+              },
+              singleLine = true,
+              modifier = Modifier.weight(1f).testTag("add_case_members_share_input"),
+            )
+            if (suggestedPerHeadAfterAdd > 0L) {
+              TextButton(onClick = { uniformShareText = suggestedPerHeadAfterAdd.toString() }) {
+                Text("على الرؤوس ($projectedHeads)")
+              }
+            }
+          }
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -572,11 +599,11 @@ internal fun AddCaseMembersDialog(
                 val summary = selection.activeMethodsSummary(branchNamesById, familyNamesById)
                 onConfirmAdd(drafts, summary)
               },
-              enabled = resolved.isNotEmpty(),
+              enabled = !isBusy && resolved.isNotEmpty(),
               shape = RoundedCornerShape(10.dp),
               modifier = Modifier.weight(2f).height(48.dp).testTag("add_case_members_confirm"),
             ) {
-              Text("إضافة (${resolved.size}) مشمول")
+              Text("إضافة (${resolved.size}) رأس")
             }
           }
         }
@@ -584,3 +611,113 @@ internal fun AddCaseMembersDialog(
     }
   }
 }
+
+@Composable
+internal fun EditCaseDialog(
+  diyahCase: DiyahCase,
+  isBusy: Boolean = false,
+  onDismiss: () -> Unit,
+  onSave: (String, String?, Long) -> Unit,
+) {
+  var title by remember(diyahCase.id) { mutableStateOf(diyahCase.title) }
+  var description by remember(diyahCase.id) { mutableStateOf(diyahCase.description.orEmpty()) }
+  var targetText by remember(diyahCase.id) { mutableStateOf(diyahCase.targetAmount.toString()) }
+
+  val targetAmount = targetText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+  val valid = title.trim().length >= 2 && targetAmount > 0L
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    title = { Text("تعديل بيانات الدية") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+          value = title,
+          onValueChange = { title = it },
+          label = { Text("اسم الدية أو القضية *") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("edit_case_title_input"),
+        )
+        OutlinedTextField(
+          value = targetText,
+          onValueChange = { targetText = it.filter { ch -> ch.isDigit() } },
+          label = { Text("المبلغ المستهدف (د.ع) *") },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          supportingText = {
+            if (targetAmount > 0L) Text(ClanFormatters.formatIqd(targetAmount))
+          },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("edit_case_target_input"),
+        )
+        OutlinedTextField(
+          value = description,
+          onValueChange = { description = it },
+          label = { Text("الوصف (اختياري — اتركه فارغاً للمسح)") },
+          minLines = 2,
+          modifier = Modifier.fillMaxWidth().testTag("edit_case_description_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onSave(title.trim(), description.trim().ifBlank { null }, targetAmount) },
+        enabled = !isBusy && valid,
+        modifier = Modifier.testTag("edit_case_save_button"),
+      ) {
+        Text("حفظ التعديلات")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("إلغاء") }
+    },
+  )
+}
+
+@Composable
+internal fun CancelCaseDialog(
+  diyahCase: DiyahCase,
+  includedCount: Int,
+  isBusy: Boolean = false,
+  onDismiss: () -> Unit,
+  onConfirmCancel: (String) -> Unit,
+) {
+  var reason by remember { mutableStateOf("") }
+  val valid = reason.trim().length >= 3
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    title = { Text("تأكيد إلغاء الدية") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          "سيتم إلغاء الدية «${diyahCase.title}» (${diyahCase.referenceNumber}) وحذف $includedCount سجل حصة مرتبط بها لعدم وجود أي تحصيلات مالية، مع توثيق السبب في سجل التدقيق.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+          value = reason,
+          onValueChange = { reason = it },
+          label = { Text("سبب الإلغاء *") },
+          minLines = 2,
+          modifier = Modifier.fillMaxWidth().testTag("cancel_case_reason_input"),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onConfirmCancel(reason.trim()) },
+        enabled = !isBusy && valid,
+        colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
+        modifier = Modifier.testTag("cancel_case_confirm_button"),
+      ) {
+        Text("تأكيد الإلغاء")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("تراجع") }
+    },
+  )
+}
+

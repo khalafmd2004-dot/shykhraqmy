@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.MemberStatus
 import com.example.model.PaymentStatus
@@ -77,6 +79,7 @@ fun MemberProfileScreen(
   memberId: String,
   data: DiwanWorkspaceData,
   viewModel: DiwanViewModel,
+  isBusy: Boolean = false,
   onBack: () -> Unit,
   onOpenCaseDetail: (String) -> Unit,
 ) {
@@ -89,6 +92,7 @@ fun MemberProfileScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -128,16 +132,17 @@ fun MemberProfileScreen(
 
     val branchName = data.branchesById[member.branchId]?.name ?: "-"
     val familyName = data.familiesById[member.familyId]?.name ?: "-"
-    val age = ClanFormatters.calculateAgeYears(member.birthDateMillis)
     val adultThreshold = data.settings.adultAgeThreshold.toInt().coerceIn(10, 30)
-    val isAdult = age >= adultThreshold
+    val ageLabel = ClanFormatters.formatAgeLabel(member.birthDateMillis, adultThreshold)
 
     val memberCaseShares = remember(data.caseMembers, member.id) {
       data.caseMembers.filter { it.memberId == member.id }
     }
     val totalRequired = memberCaseShares.sumOf { it.effectiveShareForTotals }
-    val totalPaid = memberCaseShares.sumOf { it.paidAmount }
+    val totalPaid = memberCaseShares.sumOf { it.effectiveCollectedForTotals }
+    val totalExempted = memberCaseShares.sumOf { it.effectiveExemptedForTotals }
     val totalRemaining = memberCaseShares.sumOf { it.effectiveRemainingForTotals }
+    val totalExcludedPaid = memberCaseShares.sumOf { it.effectiveExcludedPaidAmount }
     val canManage = data.profile?.effectiveCanManageMembers == true
 
     LazyColumn(
@@ -180,48 +185,59 @@ fun MemberProfileScreen(
           KeyValueRow("الفخذ", branchName)
           KeyValueRow("العائلة", familyName)
           KeyValueRow("تاريخ الميلاد", ClanFormatters.formatDate(member.birthDateMillis))
-          KeyValueRow("العمر والتصنيف", "$age سنة (${if (isAdult) "بالغ" else "غير بالغ"})")
+          KeyValueRow("العمر والتصنيف", ageLabel)
           KeyValueRow(
             label = "تاريخ الإضافة",
             value = ClanFormatters.formatTimestamp(member.createdAt),
-            showDivider = !member.notes.isNullOrBlank(),
+            showDivider = !member.notes.isNullOrBlank() || (member.primaryPhone.isBlank() && member.secondaryPhone.isNullOrBlank()),
           )
+          if (member.primaryPhone.isBlank() && member.secondaryPhone.isNullOrBlank()) {
+            KeyValueRow(
+              label = "رقم الهاتف",
+              value = "غير مسجل",
+              showDivider = !member.notes.isNullOrBlank(),
+            )
+          }
           if (!member.notes.isNullOrBlank()) {
             KeyValueRow("ملاحظات إدارية", member.notes, showDivider = false)
           }
 
-          Spacer(Modifier.height(12.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            Button(
-              onClick = {
-                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.primaryPhone}"))
-                context.startActivity(intent)
-              },
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier
-                .weight(1f)
-                .testTag("member_call_button"),
+          if (member.primaryPhone.isNotBlank()) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text(member.primaryPhone)
-            }
-            OutlinedButton(
-              onClick = {
-                clipboard.setText(AnnotatedString(member.primaryPhone))
-                copiedPhone = true
-              },
-              shape = RoundedCornerShape(10.dp),
-            ) {
-              Icon(Icons.Outlined.ContentCopy, contentDescription = "نسخ الهاتف", modifier = Modifier.size(18.dp))
-              if (copiedPhone) {
-                Spacer(Modifier.width(4.dp))
-                Text("نُسخ")
+              Button(
+                onClick = {
+                  val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.primaryPhone}"))
+                  context.startActivity(intent)
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("member_call_button"),
+              ) {
+                Icon(Icons.Outlined.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(member.primaryPhone)
+              }
+              OutlinedButton(
+                onClick = {
+                  clipboard.setText(AnnotatedString(member.primaryPhone))
+                  copiedPhone = true
+                },
+                shape = RoundedCornerShape(10.dp),
+              ) {
+                Icon(Icons.Outlined.ContentCopy, contentDescription = "نسخ الهاتف", modifier = Modifier.size(18.dp))
+                if (copiedPhone) {
+                  Spacer(Modifier.width(4.dp))
+                  Text("نُسخ")
+                }
               }
             }
+          } else {
+            Spacer(Modifier.height(8.dp))
           }
           if (!member.secondaryPhone.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
@@ -247,6 +263,7 @@ fun MemberProfileScreen(
             ) {
               OutlinedButton(
                 onClick = { showEditDialog = true },
+                enabled = !isBusy,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                   .weight(1f)
@@ -254,10 +271,11 @@ fun MemberProfileScreen(
               ) {
                 Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("تعديل البيانات")
+                Text("تعديل البيانات", maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               OutlinedButton(
                 onClick = { showArchiveConfirm = true },
+                enabled = !isBusy,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                   .weight(1f)
@@ -269,7 +287,7 @@ fun MemberProfileScreen(
                   modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(6.dp))
-                Text(if (member.statusEnum == MemberStatus.ACTIVE) "أرشفة" else "استعادة")
+                Text(if (member.statusEnum == MemberStatus.ACTIVE) "أرشفة" else "استعادة", maxLines = 1)
               }
             }
           }
@@ -281,7 +299,7 @@ fun MemberProfileScreen(
         Spacer(Modifier.height(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           StatTile(
-            title = "مجموع المبالغ المطلوبة منه",
+            title = "مجموع الحصص المشمول بها",
             value = ClanFormatters.formatIqd(totalRequired),
             icon = Icons.Outlined.Gavel,
             accentBg = GoldSoftBg,
@@ -289,7 +307,7 @@ fun MemberProfileScreen(
           )
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(
-              title = "المدفوع",
+              title = "المدفوع (المشمول)",
               value = ClanFormatters.formatIqd(totalPaid),
               icon = Icons.Outlined.Gavel,
               accentBg = StatusPaidBg,
@@ -297,12 +315,28 @@ fun MemberProfileScreen(
               modifier = Modifier.weight(1f),
             )
             StatTile(
-              title = "المتبقي",
+              title = "المتبقي الفعلي",
               value = ClanFormatters.formatIqd(totalRemaining),
               icon = Icons.Outlined.Gavel,
               accentBg = StatusPartialBg,
               accentTint = StatusPartialText,
               modifier = Modifier.weight(1f),
+            )
+          }
+          if (totalExempted > 0L) {
+            StatTile(
+              title = "المبالغ المعفاة",
+              value = ClanFormatters.formatIqd(totalExempted),
+              icon = Icons.Outlined.Gavel,
+              accentBg = StatusExemptBg,
+              accentTint = StatusExemptText,
+            )
+          }
+          if (totalExcludedPaid > 0L) {
+            Text(
+              text = "مدفوعات سابقة في قضايا غير مشمول بها حالياً: ${ClanFormatters.formatIqd(totalExcludedPaid)}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
@@ -346,11 +380,40 @@ fun MemberProfileScreen(
             Spacer(Modifier.height(10.dp))
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-              Text("الحصة: ${ClanFormatters.formatIqd(cm.effectiveShareForTotals)}", style = MaterialTheme.typography.bodySmall)
-              Text("المدفوع: ${ClanFormatters.formatIqd(cm.paidAmount)}", style = MaterialTheme.typography.bodySmall, color = StatusPaidText)
-              Text("المتبقي: ${ClanFormatters.formatIqd(cm.effectiveRemainingForTotals)}", style = MaterialTheme.typography.bodySmall, color = StatusPartialText)
+              Column(modifier = Modifier.weight(1f)) {
+                Text("الحصة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                  ClanFormatters.formatIqd(cm.effectiveShareForTotals),
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text("المدفوع", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                  ClanFormatters.formatIqd(cm.paidAmount),
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = StatusPaidText,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Column(modifier = Modifier.weight(1f)) {
+                Text("المتبقي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                  ClanFormatters.formatIqd(cm.effectiveRemainingForTotals),
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = StatusPartialText,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
           }
         }
@@ -364,10 +427,11 @@ fun MemberProfileScreen(
       initial = member,
       defaultBranchId = member.branchId,
       defaultFamilyId = member.familyId,
+      isBusy = isBusy,
       onDismiss = { showEditDialog = false },
-      onSave = { full, father, grand, birthMillis, phone1, phone2, branchId, familyId, notes, _ ->
+      onSave = { full, birthMillis, phone1, phone2, branchId, familyId, notes, _ ->
         viewModel.updateMember(
-          data, member, full, father, grand, birthMillis, phone1, phone2, branchId, familyId, notes
+          data, member, full, birthMillis, phone1, phone2, branchId, familyId, notes
         )
         showEditDialog = false
       },

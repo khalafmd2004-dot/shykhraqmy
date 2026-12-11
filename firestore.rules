@@ -524,7 +524,7 @@ service cloud.firestore {
           data.fatherName is string && data.fatherName.size() >= 1 && data.fatherName.size() <= 80 &&
           data.grandFatherName is string && data.grandFatherName.size() >= 1 && data.grandFatherName.size() <= 80 &&
           data.birthDateMillis is int &&
-          data.primaryPhone is string && data.primaryPhone.size() >= 5 && data.primaryPhone.size() <= 30 &&
+          data.primaryPhone is string && data.primaryPhone.size() <= 30 &&
           (!('secondaryPhone' in data) || (data.secondaryPhone is string && data.secondaryPhone.size() <= 30)) &&
           (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
           data.consentRecorded is bool &&
@@ -777,6 +777,34 @@ service cloud.firestore {
         request.resource.data.ownerUid == request.auth.uid &&
         request.auth.uid in request.resource.data.staffUids &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid', 'staffUids']);
+      allow delete: if false;
+    }
+
+    match /app_releases/{releaseId} {
+      function isValidAppRelease(data) {
+        return data.latestVersionCode is int && data.latestVersionCode >= 1 &&
+          data.latestVersionName is string && data.latestVersionName.size() >= 1 && data.latestVersionName.size() <= 40 &&
+          data.minSupportedVersionCode is int && data.minSupportedVersionCode >= 1 && data.minSupportedVersionCode <= data.latestVersionCode &&
+          data.apkUrl is string && data.apkUrl.size() >= 12 && data.apkUrl.size() <= 1000 && data.apkUrl.matches('^https://.*') &&
+          data.sha256 is string && data.sha256.size() == 64 && data.sha256.matches('^[a-fA-F0-9]{64}$') &&
+          (!('expectedSigningSha256' in data) || (data.expectedSigningSha256 is string && data.expectedSigningSha256.size() == 64 && data.expectedSigningSha256.matches('^[a-fA-F0-9]{64}$'))) &&
+          data.fileSizeBytes is int && data.fileSizeBytes >= 0 &&
+          data.releaseNotes is string && data.releaseNotes.size() <= 2000 &&
+          data.mandatory is bool &&
+          isValidId(data.publishedByUid) && data.publishedByUid == request.auth.uid &&
+          data.publishedByEmail is string && data.publishedByEmail == 'khalafkdp@gmail.com' &&
+          data.createdAt is timestamp && data.createdAt <= request.time &&
+          data.updatedAt is timestamp && data.updatedAt <= request.time;
+      }
+
+      allow get: if isValidId(releaseId) && ((request.auth != null && releaseId == 'latest') || isBootstrappedSheikh());
+      allow list: if isBootstrappedSheikh();
+      allow create: if isBootstrappedSheikh() && isValidId(releaseId) && isValidAppRelease(request.resource.data) &&
+        request.resource.data.keys().hasAll(['latestVersionCode', 'latestVersionName', 'minSupportedVersionCode', 'apkUrl', 'sha256', 'fileSizeBytes', 'releaseNotes', 'mandatory', 'publishedByUid', 'publishedByEmail', 'createdAt', 'updatedAt']) &&
+        request.resource.data.keys().hasOnly(['latestVersionCode', 'latestVersionName', 'minSupportedVersionCode', 'apkUrl', 'sha256', 'expectedSigningSha256', 'fileSizeBytes', 'releaseNotes', 'mandatory', 'publishedByUid', 'publishedByEmail', 'createdAt', 'updatedAt']);
+      allow update: if isBootstrappedSheikh() && isValidId(releaseId) && isValidAppRelease(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['latestVersionCode', 'latestVersionName', 'minSupportedVersionCode', 'apkUrl', 'sha256', 'expectedSigningSha256', 'fileSizeBytes', 'releaseNotes', 'mandatory', 'publishedByUid', 'publishedByEmail', 'updatedAt']);
       allow delete: if false;
     }
   }

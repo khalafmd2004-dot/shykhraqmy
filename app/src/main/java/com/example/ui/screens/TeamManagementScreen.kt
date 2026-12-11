@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,6 +87,7 @@ fun TeamManagementScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -259,6 +261,7 @@ fun TeamManagementScreen(
 
   if (showInviteDialog) {
     InviteStaffDialog(
+      isBusy = isBusy,
       onDismiss = { showInviteDialog = false },
       onConfirm = { email, name, m, c, p, r ->
         viewModel.createStaffInvite(data, email, name, m, c, p, r)
@@ -270,6 +273,7 @@ fun TeamManagementScreen(
   editingStaff?.let { target ->
     EditStaffPermissionsDialog(
       staff = target,
+      isBusy = isBusy,
       onDismiss = { editingStaff = null },
       onConfirm = { active, m, c, p, r ->
         viewModel.updateStaffPermissions(data, target, active, m, c, p, r)
@@ -292,6 +296,7 @@ fun TeamManagementScreen(
 
 @Composable
 private fun InviteStaffDialog(
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (email: String, name: String, canMem: Boolean, canCases: Boolean, canPay: Boolean, canRep: Boolean) -> Unit,
 ) {
@@ -347,6 +352,7 @@ private fun InviteStaffDialog(
           }
         },
         modifier = Modifier.testTag("invite_confirm_button"),
+        enabled = !isBusy,
       ) {
         Text("إرسال الدعوة")
       }
@@ -358,6 +364,7 @@ private fun InviteStaffDialog(
 @Composable
 private fun EditStaffPermissionsDialog(
   staff: UserProfile,
+  isBusy: Boolean = false,
   onDismiss: () -> Unit,
   onConfirm: (active: Boolean, canMem: Boolean, canCases: Boolean, canPay: Boolean, canRep: Boolean) -> Unit,
 ) {
@@ -393,6 +400,7 @@ private fun EditStaffPermissionsDialog(
     confirmButton = {
       Button(
         onClick = { onConfirm(active, canMem, canCases, canPay, canRep) },
+        enabled = !isBusy,
         modifier = Modifier.testTag("edit_staff_save_button"),
       ) {
         Text("حفظ التغييرات")

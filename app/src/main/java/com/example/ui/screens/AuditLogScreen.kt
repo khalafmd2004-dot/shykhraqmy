@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -72,6 +73,7 @@ fun AuditLogScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -118,6 +120,7 @@ fun AuditLogScreen(
         ) {
           val categories = listOf(
             null to "الكل",
+            "TRIBE" to "العشيرة",
             "MEMBER" to "الأفراد",
             "BRANCH" to "الأفخاذ",
             "FAMILY" to "العوائل",
@@ -224,15 +227,22 @@ fun AuditLogScreen(
 }
 
 private fun translateActionType(raw: String): String = when (raw) {
+  "TRIBE_UPDATE" -> "تعديل هوية العشيرة"
   "BRANCH_ADD", "CREATE_BRANCH" -> "إضافة فخذ"
   "BRANCH_UPDATE", "UPDATE_BRANCH" -> "تعديل فخذ"
+  "BRANCH_ARCHIVE" -> "أرشفة فخذ"
+  "BRANCH_RESTORE" -> "استعادة فخذ"
   "FAMILY_ADD", "CREATE_FAMILY" -> "إضافة عائلة"
   "FAMILY_UPDATE", "UPDATE_FAMILY" -> "تعديل عائلة"
+  "FAMILY_ARCHIVE" -> "أرشفة عائلة"
+  "FAMILY_RESTORE" -> "استعادة عائلة"
   "MEMBER_ADD", "CREATE_MEMBER" -> "إضافة فرد"
   "MEMBER_UPDATE", "UPDATE_MEMBER" -> "تعديل فرد"
   "MEMBER_ARCHIVE", "ARCHIVE_MEMBER" -> "أرشفة فرد"
   "MEMBER_RESTORE", "RESTORE_MEMBER" -> "استعادة فرد"
   "CASE_CREATE", "CREATE_CASE" -> "إنشاء دية"
+  "CASE_UPDATE" -> "تعديل بيانات دية"
+  "CASE_CANCEL" -> "إلغاء دية غير محصّلة"
   "CASE_STATUS", "UPDATE_CASE_STATUS" -> "تغيير حالة دية"
   "CASE_MEMBER_INCLUDE" -> "إضافة مشمولين للدية"
   "CASE_MEMBER_EXCLUDE" -> "استبعاد من الدية"
@@ -243,6 +253,7 @@ private fun translateActionType(raw: String): String = when (raw) {
   "PAYMENT_REVERSE", "PAYMENT_REVERSAL" -> "عكس دفعة"
   "MEMBER_EXEMPT", "EXEMPT_MEMBER" -> "إعفاء إداري"
   "INVITE_CREATE", "INVITE_STAFF" -> "دعوة موظف"
+  "INVITE_ACCEPT" -> "قبول دعوة وانضمام"
   "PERMISSION_UPDATE", "UPDATE_STAFF_PERMS" -> "تحديث صلاحيات"
   "INVITE_REVOKE", "REVOKE_INVITE" -> "إلغاء دعوة"
   "SETTINGS_UPDATE", "UPDATE_SETTINGS" -> "تحديث الإعدادات"

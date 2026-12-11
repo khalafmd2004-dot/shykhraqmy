@@ -73,7 +73,10 @@ enum class PaymentStatus(val arabicLabel: String) {
   NOT_INCLUDED("غير مشمول بالدية");
 
   val isIncludedInDiyah: Boolean
-    get() = this != NOT_INCLUDED
+    get() = this != NOT_INCLUDED && this != EXEMPTED
+
+  val isCountedAsHead: Boolean
+    get() = isIncludedInDiyah
 
   val isLateUnpaid: Boolean
     get() = this == UNPAID || this == PARTIAL
@@ -230,8 +233,11 @@ data class Member(
   val statusEnum: MemberStatus get() = MemberStatus.fromRaw(status)
   val fullLineageName: String
     get() = listOf(fullName, fatherName, grandFatherName)
-      .filter { it.isNotBlank() }
+      .map { it.trim() }
+      .filter { it.isNotBlank() && it != "-" }
       .joinToString(" ")
+      .replace(Regex("\\s+"), " ")
+      .ifBlank { fullName }
 }
 
 @Keep
@@ -292,10 +298,16 @@ data class CaseMember(
 ) {
   val statusEnum: PaymentStatus get() = PaymentStatus.fromRaw(paymentStatus)
   val isExcluded: Boolean get() = statusEnum == PaymentStatus.NOT_INCLUDED
+  val isExempted: Boolean get() = statusEnum == PaymentStatus.EXEMPTED
   val isIncludedInDiyah: Boolean get() = statusEnum.isIncludedInDiyah
-  val effectiveShareForTotals: Long get() = if (isExcluded) 0L else shareAmount
+  val effectiveShareForTotals: Long get() = if (isIncludedInDiyah) shareAmount else 0L
+  val effectiveCollectedForTotals: Long get() = if (isIncludedInDiyah) paidAmount else 0L
+  val effectiveExcludedPaidAmount: Long get() = if (isExcluded) paidAmount else 0L
+  val effectiveExemptedPaidAmount: Long get() = if (isExempted) paidAmount else 0L
+  val effectiveExemptedForTotals: Long
+    get() = if (isExempted) (shareAmount - paidAmount).coerceAtLeast(0L) else 0L
   val effectiveRemainingForTotals: Long
-    get() = if (statusEnum == PaymentStatus.EXEMPTED || isExcluded) 0L else remainingAmount
+    get() = if (!isIncludedInDiyah) 0L else (shareAmount - paidAmount).coerceAtLeast(0L)
 }
 
 @Keep
@@ -343,3 +355,28 @@ data class AuditLog(
   val newValue: String? = null,
   @ServerTimestamp val createdAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class AppRelease(
+  @DocumentId val id: String = "",
+  val latestVersionCode: Long = 0L,
+  val latestVersionName: String = "",
+  val minSupportedVersionCode: Long = 1L,
+  val apkUrl: String = "",
+  val sha256: String = "",
+  val expectedSigningSha256: String? = null,
+  val fileSizeBytes: Long = 0L,
+  val releaseNotes: String = "",
+  val mandatory: Boolean = false,
+  val publishedByUid: String = "",
+  val publishedByEmail: String = "",
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+) {
+  fun isNewerThan(currentVersionCode: Long): Boolean =
+    latestVersionCode > currentVersionCode && apkUrl.isNotBlank() && sha256.length == 64
+
+  fun isForcedFor(currentVersionCode: Long): Boolean =
+    mandatory || currentVersionCode < minSupportedVersionCode
+}

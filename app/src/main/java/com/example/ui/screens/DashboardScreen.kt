@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +50,6 @@ import com.example.ui.components.KeyValueRow
 import com.example.ui.components.MinimalPill
 import com.example.ui.components.MinimalProgressBar
 import com.example.ui.components.SectionHeader
-import com.example.ui.components.StatTile
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
 import com.example.ui.theme.MutedGold
@@ -71,8 +73,8 @@ fun DashboardScreen(
   val m = data.metrics
   val profile = data.profile
 
-  val denominator = (m.totalCollectedAmount + m.totalRemainingAmount)
-    .coerceAtLeast(m.totalRequiredAmount)
+  val netCollectible = m.totalCollectedAmount + m.totalRemainingAmount
+  val denominator = (if (netCollectible > 0L) netCollectible else m.totalRequiredAmount)
     .coerceAtLeast(1L)
   val collectionProgress = (m.totalCollectedAmount.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
 
@@ -81,11 +83,16 @@ fun DashboardScreen(
       .fillMaxSize()
       .background(MaterialTheme.colorScheme.background),
     contentPadding = PaddingValues(16.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp),
+    verticalArrangement = Arrangement.spacedBy(20.dp),
   ) {
-    // Quick Search & Primary Actions
+    // 1. Welcome & Quick Search Header (Natural, spacious, integrated)
     item {
-      DiwanCard(contentPadding = 16.dp) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+          .padding(20.dp),
+      ) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.SpaceBetween,
@@ -94,14 +101,14 @@ fun DashboardScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "مرحباً، ${profile?.displayName?.ifBlank { "الشيخ" } ?: "الشيخ"}",
-              style = MaterialTheme.typography.headlineSmall,
+              style = MaterialTheme.typography.headlineMedium,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
               text = data.tribe?.name ?: "الديوان العشائري الرقمي",
-              style = MaterialTheme.typography.bodySmall,
+              style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
@@ -112,15 +119,16 @@ fun DashboardScreen(
           )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
 
+        // Quick Search Bar
         Surface(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onOpenGlobalSearch)
             .testTag("dashboard_quick_search"),
-          shape = RoundedCornerShape(10.dp),
+          shape = RoundedCornerShape(12.dp),
           color = MaterialTheme.colorScheme.background,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
@@ -134,11 +142,11 @@ fun DashboardScreen(
               Icons.Outlined.Search,
               contentDescription = "البحث",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(18.dp),
+              modifier = Modifier.size(20.dp),
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
             Text(
-              text = "البحث السريع في العشيرة والديات...",
+              text = "البحث السريع في الأفراد، الأفخاذ والديات...",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
@@ -148,15 +156,15 @@ fun DashboardScreen(
         }
 
         if (profile?.effectiveCanManageMembers == true || profile?.effectiveCanManageCases == true) {
-          Spacer(Modifier.height(12.dp))
+          Spacer(Modifier.height(14.dp))
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             if (profile.effectiveCanManageMembers) {
               Button(
                 onClick = onOpenAddMember,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                   containerColor = MaterialTheme.colorScheme.primary,
                   contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -165,22 +173,22 @@ fun DashboardScreen(
                   .weight(1f)
                   .testTag("quick_add_member"),
               ) {
-                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("إضافة فرد", maxLines = 1)
+                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("إضافة فرد", style = MaterialTheme.typography.titleSmall, maxLines = 1)
               }
             }
             if (profile.effectiveCanManageCases) {
               OutlinedButton(
                 onClick = onOpenCreateCase,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                   .weight(1f)
                   .testTag("quick_create_case"),
               ) {
-                Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("إنشاء دية", maxLines = 1)
+                Icon(Icons.Outlined.AddCircleOutline, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("إنشاء دية", style = MaterialTheme.typography.titleSmall, maxLines = 1)
               }
             }
           }
@@ -201,53 +209,11 @@ fun DashboardScreen(
       }
     }
 
-    // 4 Concise Structural KPIs
+    // 2. Financial Summary (Highlighted Collected & Remaining as most prominent elements)
     item {
-      SectionHeader(title = "ملخص العشيرة")
-      Spacer(Modifier.height(6.dp))
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          StatTile(
-            title = "عدد الأفخاذ",
-            value = ClanFormatters.formatNumber(m.totalBranches.toLong()),
-            icon = Icons.Outlined.AccountTree,
-            modifier = Modifier.weight(1f),
-            onClick = onOpenBranchesTab,
-          )
-          StatTile(
-            title = "عدد العوائل",
-            value = ClanFormatters.formatNumber(m.totalFamilies.toLong()),
-            icon = Icons.Outlined.Diversity3,
-            modifier = Modifier.weight(1f),
-            onClick = onOpenFamiliesTab,
-          )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          StatTile(
-            title = "عدد الأفراد",
-            value = ClanFormatters.formatNumber(m.totalActiveMembers.toLong()),
-            icon = Icons.Outlined.Groups,
-            modifier = Modifier.weight(1f),
-            onClick = onOpenMembersTab,
-          )
-          StatTile(
-            title = "الديات النشطة",
-            value = ClanFormatters.formatNumber(m.openCasesCount.toLong()),
-            icon = Icons.Outlined.Gavel,
-            modifier = Modifier.weight(1f),
-            accentBg = GoldSoftBg,
-            accentTint = GoldDeepText,
-            onClick = onOpenCasesTab,
-          )
-        }
-      }
-    }
-
-    // 3 Concise Financial KPIs
-    item {
-      SectionHeader(title = "الملخص المالي", actionLabel = "عرض الديات", onAction = onOpenCasesTab)
-      Spacer(Modifier.height(6.dp))
-      DiwanCard(contentPadding = 16.dp) {
+      SectionHeader(title = "الملخص المالي والتحصيل", actionLabel = "عرض كافة الديات", onAction = onOpenCasesTab)
+      Spacer(Modifier.height(8.dp))
+      DiwanCard(contentPadding = 20.dp) {
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
@@ -258,12 +224,12 @@ fun DashboardScreen(
               Icons.Outlined.AccountBalanceWallet,
               contentDescription = null,
               tint = GoldDeepText,
-              modifier = Modifier.size(20.dp),
+              modifier = Modifier.size(22.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
-              "حالة التحصيل في الديات",
-              style = MaterialTheme.typography.titleSmall,
+              "حالة التحصيل العام",
+              style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
             )
           }
@@ -273,29 +239,191 @@ fun DashboardScreen(
             contentColor = GoldDeepText,
           )
         }
-        Spacer(Modifier.height(10.dp))
+
+        Spacer(Modifier.height(16.dp))
+
+        // Prominent Display of Collected & Remaining Amounts
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp))
+              .padding(14.dp),
+          ) {
+            Text(
+              text = "المبالغ المحصلة",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = ClanFormatters.formatIqd(m.totalCollectedAmount),
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = StatusPaidText,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+
+          Column(
+            modifier = Modifier
+              .weight(1f)
+              .background(MaterialTheme.colorScheme.background, RoundedCornerShape(12.dp))
+              .padding(14.dp),
+          ) {
+            Text(
+              text = "المبالغ المتبقية",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+              text = ClanFormatters.formatIqd(m.totalRemainingAmount),
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = StatusPartialText,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        Spacer(Modifier.height(16.dp))
         MinimalProgressBar(
           progress = collectionProgress,
           fillColor = MutedGold,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         KeyValueRow(
           label = "إجمالي المبالغ المطلوبة",
           value = ClanFormatters.formatIqd(m.totalRequiredAmount),
         )
         KeyValueRow(
-          label = "المبالغ المحصلة",
-          value = ClanFormatters.formatIqd(m.totalCollectedAmount),
-          valueColor = StatusPaidText,
+          label = "الموزع في الحصص",
+          value = ClanFormatters.formatIqd(m.totalDistributedSharesAmount),
         )
         KeyValueRow(
-          label = "المبالغ المتبقية",
-          value = ClanFormatters.formatIqd(m.totalRemainingAmount),
-          valueColor = StatusPartialText,
-          showDivider = false,
+          label = "المبالغ المعفاة",
+          value = ClanFormatters.formatIqd(m.totalExemptedAmount),
+          valueColor = GoldDeepText,
+          showDivider = m.excludedPaidAmount > 0L,
+        )
+        if (m.excludedPaidAmount > 0L) {
+          KeyValueRow(
+            label = "مدفوعات مستبعدين محفوظة",
+            value = ClanFormatters.formatIqd(m.excludedPaidAmount),
+            valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            showDivider = false,
+          )
+        }
+      }
+    }
+
+    // 3. Clan Structural Statistics (Clean, uncluttered, distinctive cards)
+    item {
+      SectionHeader(title = "هيكل العشيرة والأفراد")
+      Spacer(Modifier.height(8.dp))
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          DashboardStatCard(
+            title = "عدد الأفخاذ",
+            value = ClanFormatters.formatNumber(m.totalBranches.toLong()),
+            icon = Icons.Outlined.AccountTree,
+            modifier = Modifier.weight(1f),
+            onClick = onOpenBranchesTab,
+          )
+          DashboardStatCard(
+            title = "عدد العوائل",
+            value = ClanFormatters.formatNumber(m.totalFamilies.toLong()),
+            icon = Icons.Outlined.Diversity3,
+            modifier = Modifier.weight(1f),
+            onClick = onOpenFamiliesTab,
+          )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          DashboardStatCard(
+            title = "عدد الأفراد",
+            value = ClanFormatters.formatNumber(m.totalActiveMembers.toLong()),
+            icon = Icons.Outlined.Groups,
+            modifier = Modifier.weight(1f),
+            onClick = onOpenMembersTab,
+          )
+          DashboardStatCard(
+            title = "الديات النشطة",
+            value = ClanFormatters.formatNumber(m.openCasesCount.toLong()),
+            icon = Icons.Outlined.Gavel,
+            modifier = Modifier.weight(1f),
+            accentBg = GoldSoftBg,
+            accentTint = GoldDeepText,
+            onClick = onOpenCasesTab,
+          )
+        }
+        if (m.unknownBirthDateCount > 0) {
+          Text(
+            text = "تنبيه التصنيف العمري: يوجد ${m.unknownBirthDateCount} فرد بدون تاريخ ميلاد محدد ولا يُصنّفون كبالغين تلقائياً.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun DashboardStatCard(
+  title: String,
+  value: String,
+  icon: ImageVector,
+  modifier: Modifier = Modifier,
+  accentBg: Color = MaterialTheme.colorScheme.primaryContainer,
+  accentTint: Color = MaterialTheme.colorScheme.primary,
+  onClick: (() -> Unit)? = null,
+) {
+  DiwanCard(modifier = modifier, onClick = onClick, contentPadding = 16.dp) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Spacer(Modifier.width(8.dp))
+      Box(
+        modifier = Modifier
+          .size(36.dp)
+          .clip(RoundedCornerShape(10.dp))
+          .background(accentBg),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = title,
+          tint = accentTint,
+          modifier = Modifier.size(20.dp),
         )
       }
     }
+    Spacer(Modifier.height(12.dp))
+    Text(
+      text = value,
+      style = MaterialTheme.typography.headlineMedium,
+      fontWeight = FontWeight.Bold,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }

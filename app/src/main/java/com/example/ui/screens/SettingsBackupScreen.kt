@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Download
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.outlined.RestorePage
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,9 +55,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.BackupPreview
+import com.example.model.AppRelease
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.KeyValueRow
 import com.example.ui.theme.StatusUnpaidText
 import com.example.util.ExportUtils
 import com.example.viewmodel.DiwanViewModel
@@ -66,6 +72,9 @@ fun SettingsBackupScreen(
   data: DiwanWorkspaceData,
   viewModel: DiwanViewModel,
   isBusy: Boolean,
+  latestRemoteRelease: AppRelease? = null,
+  isCheckingUpdates: Boolean = false,
+  onCheckForUpdates: (() -> Unit)? = null,
   onBack: () -> Unit,
   onShowMessage: (String) -> Unit,
 ) {
@@ -82,6 +91,13 @@ fun SettingsBackupScreen(
     mutableStateOf(data.settings.privacyPolicyText)
   }
 
+  var tribeNameText by remember(data.tribe?.name) {
+    mutableStateOf(data.tribe?.name.orEmpty())
+  }
+  var tribeDescriptionText by remember(data.tribe?.description) {
+    mutableStateOf(data.tribe?.description.orEmpty())
+  }
+
   var pendingBackupPreview by remember { mutableStateOf<BackupPreview?>(null) }
   var showClearDemoConfirm by remember { mutableStateOf(false) }
   var showSeedDemoConfirm by remember { mutableStateOf(false) }
@@ -90,16 +106,26 @@ fun SettingsBackupScreen(
     ActivityResultContracts.CreateDocument("application/json")
   ) { uri ->
     if (uri != null) {
-      val json = ExportUtils.buildFullBackupJson(
-        branches = data.branches,
-        families = data.families,
-        members = data.members,
-        cases = data.cases,
-        caseMembers = data.caseMembers,
-        payments = data.payments,
-      )
-      context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-      onShowMessage("تم تصدير النسخة الاحتياطية الكاملة بنجاح")
+      runCatching {
+        val json = ExportUtils.buildFullBackupJson(
+          branches = data.branches,
+          families = data.families,
+          members = data.members,
+          cases = data.cases,
+          caseMembers = data.caseMembers,
+          payments = data.payments,
+          tribe = data.tribe,
+          settings = data.settings,
+          auditLogs = data.auditLogs,
+        )
+        val out = context.contentResolver.openOutputStream(uri)
+          ?: error("تعذر فتح مسار الحفظ المختار")
+        out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+      }.onSuccess {
+        onShowMessage("تم تصدير النسخة الاحتياطية الكاملة (v2) بنجاح")
+      }.onFailure { err ->
+        onShowMessage("تعذر تصدير النسخة الاحتياطية: ${err.localizedMessage ?: "خطأ غير متوقع"}")
+      }
     }
   }
 
@@ -107,19 +133,25 @@ fun SettingsBackupScreen(
     ActivityResultContracts.OpenDocument()
   ) { uri ->
     if (uri != null) {
-      val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-      if (content.isNullOrBlank()) {
-        onShowMessage("الملف المختار فارغ.")
-      } else {
-        viewModel.parseBackupPreview(content)
-          .onSuccess { pendingBackupPreview = it }
-          .onFailure { onShowMessage(it.message ?: "ملف غير صالح.") }
+      runCatching {
+        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+      }.onSuccess { content ->
+        if (content.isNullOrBlank()) {
+          onShowMessage("الملف المختار فارغ.")
+        } else {
+          viewModel.parseBackupPreview(content)
+            .onSuccess { pendingBackupPreview = it }
+            .onFailure { onShowMessage(it.message ?: "ملف غير صالح.") }
+        }
+      }.onFailure { err ->
+        onShowMessage("تعذر قراءة الملف المختار: ${err.localizedMessage ?: "خطأ غير متوقع"}")
       }
     }
   }
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
       Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
         TopAppBar(
@@ -147,6 +179,51 @@ fun SettingsBackupScreen(
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+      if (isSheikh && data.tribe != null) {
+        item {
+          DiwanCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(Icons.Outlined.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+              Spacer(Modifier.width(8.dp))
+              Text("هوية العشيرة والديوان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+              value = tribeNameText,
+              onValueChange = { tribeNameText = it },
+              label = { Text("اسم العشيرة أو الديوان *") },
+              singleLine = true,
+              modifier = Modifier.fillMaxWidth().testTag("settings_tribe_name"),
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+              value = tribeDescriptionText,
+              onValueChange = { tribeDescriptionText = it },
+              label = { Text("وصف تعريفي (اختياري)") },
+              minLines = 2,
+              modifier = Modifier.fillMaxWidth().testTag("settings_tribe_description"),
+            )
+            Spacer(Modifier.height(12.dp))
+            Button(
+              onClick = {
+                viewModel.updateTribeProfile(
+                  data = data,
+                  newName = tribeNameText,
+                  newDescription = tribeDescriptionText.trim().ifBlank { null },
+                )
+              },
+              enabled = !isBusy && tribeNameText.trim().length >= 2,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth().testTag("settings_save_tribe_button"),
+            ) {
+              Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text("حفظ اسم ووصف العشيرة")
+            }
+          }
+        }
+      }
+
       item {
         DiwanCard {
           Row(verticalAlignment = Alignment.CenterVertically) {
@@ -249,6 +326,47 @@ fun SettingsBackupScreen(
         }
       }
 
+      item {
+        val currentCode = BuildConfig.VERSION_CODE.toLong()
+        val hasNewer = latestRemoteRelease != null && latestRemoteRelease.isNewerThan(currentCode)
+        DiwanCard {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp))
+            Text("إصدار التطبيق والتحديثات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+          }
+          Spacer(Modifier.height(8.dp))
+          KeyValueRow(
+            label = "الإصدار الحالي",
+            value = "v${BuildConfig.VERSION_NAME} (رقم ${BuildConfig.VERSION_CODE})",
+          )
+          KeyValueRow(
+            label = "حالة التحديث",
+            value = if (hasNewer) {
+              "يتوفر إصدار أحدث: v${latestRemoteRelease?.latestVersionName}"
+            } else {
+              "التطبيق محدّث"
+            },
+            showDivider = false,
+          )
+          if (onCheckForUpdates != null) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+              onClick = onCheckForUpdates,
+              enabled = !isCheckingUpdates && !isBusy,
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_check_updates_button"),
+            ) {
+              Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(Modifier.width(6.dp))
+              Text(if (isCheckingUpdates) "جاري التحقق من التحديثات..." else "التحقق من وجود تحديثات")
+            }
+          }
+        }
+      }
+
       if (isSheikh) {
         item {
           DiwanCard {
@@ -295,10 +413,23 @@ fun SettingsBackupScreen(
   }
 
   pendingBackupPreview?.let { preview ->
+    val extraDetails = buildList {
+      add("الإصدار: v${preview.schemaVersion}")
+      add("${preview.branchesCount} فخذ، ${preview.familiesCount} عائلة، ${preview.membersCount} فرد")
+      add("${preview.casesCount} دية، ${preview.caseMembersCount} حصة، ${preview.paymentsCount} دفعة")
+      if (preview.auditLogsCount > 0) add("${preview.auditLogsCount} سجل تدقيق محفوظ في النسخة")
+      if (preview.includesTribeProfile || preview.includesSettings) {
+        add("تشمل بيانات العشيرة والإعدادات")
+      }
+      if (preview.integrityWarnings.isNotEmpty()) {
+        add("تحذير سلامة: ${preview.integrityWarnings.joinToString(" | ")}")
+      }
+      add("ستبقى سجلات التدقيق والمدفوعات الحالية محفوظة دون حذف.")
+    }.joinToString("\n")
     ConfirmSensitiveDialog(
       title = "تأكيد استعادة النسخة الاحتياطية",
-      message = "سيتم استيراد: ${preview.branchesCount} فخذ، ${preview.familiesCount} عائلة، ${preview.membersCount} فرد، ${preview.casesCount} دية، و${preview.paymentsCount} دفعة. هل تريد المتابعة؟",
-      confirmLabel = "استعادة الآن",
+      message = extraDetails,
+      confirmLabel = "تحقق واستعادة",
       onConfirm = { viewModel.restoreBackup(data, preview.rawJson) },
       onDismiss = { pendingBackupPreview = null },
     )

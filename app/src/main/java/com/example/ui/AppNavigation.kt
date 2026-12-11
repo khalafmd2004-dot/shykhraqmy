@@ -47,6 +47,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -54,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -72,6 +74,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -91,11 +96,13 @@ import com.example.data.resolveVerifiedAuthIdentity
 import com.example.data.signOutUser
 import com.example.model.UiState
 import com.example.model.UserStatus
+import com.example.ui.components.AppUpdatePromptDialog
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.GlobalSearchSheet
 import com.example.ui.components.SkeletonLoadingList
 import com.example.ui.screens.AccessPendingScreen
+import com.example.ui.screens.AppReleaseAdminScreen
 import com.example.ui.screens.AuditLogScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CaseDetailScreen
@@ -111,6 +118,10 @@ import com.example.ui.screens.PlatformSheikhsScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SettingsBackupScreen
 import com.example.ui.screens.TeamManagementScreen
+import com.example.update.ApkInstaller
+import com.example.update.AppReleaseRepository
+import com.example.viewmodel.AppUpdateUiState
+import com.example.viewmodel.AppUpdateViewModel
 import com.example.viewmodel.DiwanViewModel
 import com.example.viewmodel.DiwanWorkspaceData
 import com.example.viewmodel.UserEvent
@@ -132,6 +143,7 @@ object DiwanRoutes {
   const val AUDIT_LOGS = "audit_logs"
   const val TEAM = "team"
   const val PLATFORM_SHEIKHS = "platform_sheikhs"
+  const val APP_UPDATES = "app_updates"
   const val SETTINGS = "settings"
 }
 
@@ -224,15 +236,47 @@ private fun AuthenticatedDiwanHost(
     },
   )
 
+  val appUpdateViewModel: AppUpdateViewModel = viewModel(
+    key = "update_$uid",
+    factory = viewModelFactory {
+      initializer {
+        AppUpdateViewModel(
+          releaseRepository = AppReleaseRepository(context.applicationContext),
+          currentUserId = uid,
+          currentUserEmail = email,
+          currentUserName = displayName.ifBlank { email.substringBefore("@") },
+        )
+      }
+    },
+  )
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner, appUpdateViewModel, context) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        appUpdateViewModel.onResumeCheckPendingInstall(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose {
+      lifecycleOwner.lifecycle.removeObserver(observer)
+    }
+  }
+
   val workspaceState by viewModel.workspaceState.collectAsStateWithLifecycle()
   val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
   val bootstrapError by viewModel.bootstrapError.collectAsStateWithLifecycle()
+  val updateState by appUpdateViewModel.updateState.collectAsStateWithLifecycle()
   val snackbarHostState = remember { SnackbarHostState() }
+  var currentSnackbarIsError by remember { mutableStateOf(false) }
 
   LaunchedEffect(viewModel) {
     viewModel.events.collect { ev ->
       when (ev) {
-        is UserEvent.Message -> snackbarHostState.showSnackbar(ev.text)
+        is UserEvent.Message -> {
+          currentSnackbarIsError = ev.isError
+          snackbarHostState.showSnackbar(ev.text)
+        }
       }
     }
   }
@@ -353,24 +397,52 @@ private fun AuthenticatedDiwanHost(
         AuthenticatedShell(
           data = data,
           viewModel = viewModel,
+          appUpdateViewModel = appUpdateViewModel,
           isBusy = isBusy,
           snackbarHostState = snackbarHostState,
+          currentSnackbarIsError = currentSnackbarIsError,
+          onResetSnackbarStyle = { currentSnackbarIsError = false },
           onSignOut = handleSignOut,
         )
       }
     }
   }
+
+  val activePrompt = updateState as? AppUpdateUiState.Prompt
+  if (activePrompt != null) {
+    AppUpdatePromptDialog(
+      state = activePrompt,
+      onUpdateNow = { appUpdateViewModel.startDownloadAndInstall(context) },
+      onDismissLater = { appUpdateViewModel.dismissOptionalUpdate() },
+      onOpenInstallPermissionSettings = {
+        runCatching {
+          context.startActivity(ApkInstaller.buildUnknownSourcesSettingsIntent(context.packageName))
+        }.onFailure {
+          scope.launch {
+            snackbarHostState.showSnackbar("افتح إعدادات الهاتف وفعّل تثبيت التطبيقات غير المعروفة لتطبيق الشيخ.")
+          }
+        }
+      },
+    )
+  }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AuthenticatedShell(
+internal fun AuthenticatedShell(
   data: DiwanWorkspaceData,
   viewModel: DiwanViewModel,
+  appUpdateViewModel: AppUpdateViewModel,
   isBusy: Boolean,
   snackbarHostState: SnackbarHostState,
+  currentSnackbarIsError: Boolean,
+  onResetSnackbarStyle: () -> Unit,
   onSignOut: () -> Unit,
 ) {
+  val latestRemoteRelease by appUpdateViewModel.latestRemoteRelease.collectAsStateWithLifecycle()
+  val releaseHistory by appUpdateViewModel.releaseHistory.collectAsStateWithLifecycle()
+  val isCheckingUpdates by appUpdateViewModel.isChecking.collectAsStateWithLifecycle()
+  val isPublishingRelease by appUpdateViewModel.isPublishing.collectAsStateWithLifecycle()
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = navBackStackEntry?.destination?.route
@@ -445,7 +517,23 @@ private fun AuthenticatedShell(
         modifier = Modifier.weight(1f),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+          SnackbarHost(snackbarHostState) { snackbarData ->
+            Snackbar(
+              snackbarData = snackbarData,
+              containerColor = if (currentSnackbarIsError) {
+                com.example.ui.theme.StatusUnpaidBg
+              } else {
+                MaterialTheme.colorScheme.inverseSurface
+              },
+              contentColor = if (currentSnackbarIsError) {
+                com.example.ui.theme.StatusUnpaidText
+              } else {
+                MaterialTheme.colorScheme.inverseOnSurface
+              },
+            )
+          }
+        },
         topBar = {
           if (isTopLevel) {
             Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
@@ -552,11 +640,17 @@ private fun AuthenticatedShell(
                         contentDescription = item.label,
                       )
                     },
-                    label = { Text(item.label, maxLines = 1) },
+                    label = {
+                      Text(
+                        item.label,
+                        maxLines = 1,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      )
+                    },
                     colors = NavigationBarItemDefaults.colors(
-                      selectedIconColor = MaterialTheme.colorScheme.primary,
-                      selectedTextColor = MaterialTheme.colorScheme.primary,
-                      indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                      selectedIconColor = com.example.ui.theme.GoldDeepText,
+                      selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                      indicatorColor = com.example.ui.theme.GoldSoftBg,
                       unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                       unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
@@ -631,6 +725,7 @@ private fun AuthenticatedShell(
                 ClanScreen(
                   data = data,
                   viewModel = viewModel,
+                  isBusy = isBusy,
                   initialBranchFilterId = clanFilterBranchId,
                   initialFamilyFilterId = clanFilterFamilyId,
                   initialTab = clanInitialTab,
@@ -664,6 +759,7 @@ private fun AuthenticatedShell(
                   onOpenAuditLogs = { navController.navigate(DiwanRoutes.AUDIT_LOGS) },
                   onOpenTeamManagement = { navController.navigate(DiwanRoutes.TEAM) },
                   onOpenPlatformSheikhs = { navController.navigate(DiwanRoutes.PLATFORM_SHEIKHS) },
+                  onOpenAppUpdates = { navController.navigate(DiwanRoutes.APP_UPDATES) },
                   onOpenSettingsBackup = { navController.navigate(DiwanRoutes.SETTINGS) },
                   onSignOut = onSignOut,
                 )
@@ -674,7 +770,10 @@ private fun AuthenticatedShell(
                   data = data,
                   showTopBar = true,
                   onBack = { navController.popBackStack() },
-                  onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                  onShowMessage = { msg ->
+                    onResetSnackbarStyle()
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                  },
                 )
               }
 
@@ -686,6 +785,7 @@ private fun AuthenticatedShell(
                     navController.navigate("${DiwanRoutes.MEMBER_DETAIL}/$memberId")
                   },
                   onShowCopied = { msg ->
+                    onResetSnackbarStyle()
                     scope.launch { snackbarHostState.showSnackbar(msg) }
                   },
                 )
@@ -700,6 +800,7 @@ private fun AuthenticatedShell(
                   memberId = memberId,
                   data = data,
                   viewModel = viewModel,
+                  isBusy = isBusy,
                   onBack = { navController.popBackStack() },
                   onOpenCaseDetail = { caseId ->
                     navController.navigate("${DiwanRoutes.CASE_DETAIL}/$caseId")
@@ -716,9 +817,14 @@ private fun AuthenticatedShell(
                   caseId = caseId,
                   data = data,
                   viewModel = viewModel,
+                  isBusy = isBusy,
                   onBack = { navController.popBackStack() },
                   onOpenMemberDetail = { memberId ->
                     navController.navigate("${DiwanRoutes.MEMBER_DETAIL}/$memberId")
+                  },
+                  onShowMessage = { msg ->
+                    onResetSnackbarStyle()
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
                   },
                 )
               }
@@ -765,7 +871,48 @@ private fun AuthenticatedShell(
                   onToggleSheikhStatus = { target, active ->
                     viewModel.updateSheikhStatus(data, target, active)
                   },
+                  onOpenAppUpdates = if (data.isPlatformOwner) {
+                    { navController.navigate(DiwanRoutes.APP_UPDATES) }
+                  } else {
+                    null
+                  },
                   onBack = { navController.popBackStack() },
+                )
+              }
+
+              composable(DiwanRoutes.APP_UPDATES) {
+                AppReleaseAdminScreen(
+                  data = data,
+                  latestRemoteRelease = latestRemoteRelease,
+                  releaseHistory = releaseHistory,
+                  isPublishing = isPublishingRelease,
+                  isChecking = isCheckingUpdates,
+                  onPublishRelease = { vCode, vName, minSup, url, sha, signSha, sizeBytes, notes, isMand, onDone ->
+                    appUpdateViewModel.publishRelease(
+                      ownerTribe = data.tribe,
+                      latestVersionCode = vCode,
+                      latestVersionName = vName,
+                      minSupportedVersionCode = minSup,
+                      apkUrl = url,
+                      sha256 = sha,
+                      expectedSigningSha256 = signSha,
+                      fileSizeBytes = sizeBytes,
+                      releaseNotes = notes,
+                      mandatory = isMand,
+                      onDone = onDone,
+                    )
+                  },
+                  onCheckNow = {
+                    appUpdateViewModel.checkManually { msg ->
+                      onResetSnackbarStyle()
+                      scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                  },
+                  onBack = { navController.popBackStack() },
+                  onShowMessage = { msg ->
+                    onResetSnackbarStyle()
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                  },
                 )
               }
 
@@ -774,8 +921,19 @@ private fun AuthenticatedShell(
                   data = data,
                   viewModel = viewModel,
                   isBusy = isBusy,
+                  latestRemoteRelease = latestRemoteRelease,
+                  isCheckingUpdates = isCheckingUpdates,
+                  onCheckForUpdates = {
+                    appUpdateViewModel.checkManually { msg ->
+                      onResetSnackbarStyle()
+                      scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                  },
                   onBack = { navController.popBackStack() },
-                  onShowMessage = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } },
+                  onShowMessage = { msg ->
+                    onResetSnackbarStyle()
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                  },
                 )
               }
             }

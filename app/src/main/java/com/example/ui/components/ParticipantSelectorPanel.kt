@@ -91,7 +91,7 @@ fun ParticipantSelectorPanel(
   }
   val resolvedIds = remember(resolvedMembers) { resolvedMembers.map { it.id }.toSet() }
   val excludedMembers = remember(eligibleMembers, selection) {
-    eligibleMembers.filter { it.id in selection.manuallyExcludedIds }.sortedBy { it.fullName }
+    eligibleMembers.filter { it.id in selection.manuallyExcludedIds }.sortedBy { it.fullLineageName }
   }
 
   val eligibleCountByBranch = remember(eligibleMembers) {
@@ -158,9 +158,9 @@ fun ParticipantSelectorPanel(
             Spacer(Modifier.height(4.dp))
             Text(
               text = if (resolvedMembers.isEmpty()) {
-                "ادمج أكثر من طريقة اختيار دون تكرار، ثم راجع القائمة النهائية."
+                "يُحسب كل فرد كرأس مستقل (دون احتساب العائلة كوحدة). ادمج أكثر من طريقة دون تكرار."
               } else {
-                selection.activeMethodsSummary(branchNames, familyNames)
+                "${selection.activeMethodsSummary(branchNames, familyNames)} • ${resolvedMembers.size} رأس مشمول"
               },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,

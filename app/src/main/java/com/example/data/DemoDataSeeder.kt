@@ -93,26 +93,26 @@ class DemoDataSeeder(
         val phone: String,
       )
       val people = listOf(
-        DemoPerson("demo_m_01", "SH-9001", "حيدر جاسم", "جاسم", "محمد", 1982, 0, "07700001001"),
-        DemoPerson("demo_m_02", "SH-9002", "كرار جاسم", "جاسم", "محمد", 1988, 0, "07700001002"),
-        DemoPerson("demo_m_03", "SH-9003", "مصطفى حيدر", "حيدر", "جاسم", 2005, 0, "07700001003"),
-        DemoPerson("demo_m_04", "SH-9004", "زين العابدين كرار", "كرار", "جاسم", 2012, 0, "07700001004"),
-        DemoPerson("demo_m_05", "SH-9005", "حسن ظاهر", "ظاهر", "علي", 1979, 1, "07700001005"),
-        DemoPerson("demo_m_06", "SH-9006", "حسين ظاهر", "ظاهر", "علي", 1984, 1, "07700001006"),
-        DemoPerson("demo_m_07", "SH-9007", "علي حسن", "حسن", "ظاهر", 2003, 1, "07700001007"),
-        DemoPerson("demo_m_08", "SH-9008", "أمير حسين", "حسين", "ظاهر", 2014, 1, "07700001008"),
-        DemoPerson("demo_m_09", "SH-9009", "سعد عزيز", "عزيز", "كاظم", 1975, 2, "07700001009"),
-        DemoPerson("demo_m_10", "SH-9010", "أحمد سعد", "سعد", "عزيز", 1999, 2, "07700001010"),
-        DemoPerson("demo_m_11", "SH-9011", "محمد سعد", "سعد", "عزيز", 2002, 2, "07700001011"),
-        DemoPerson("demo_m_12", "SH-9012", "عباس عزيز", "عزيز", "كاظم", 1981, 2, "07700001012"),
-        DemoPerson("demo_m_13", "SH-9013", "صادق مطلك", "مطلك", "خلف", 1972, 3, "07700001013"),
-        DemoPerson("demo_m_14", "SH-9014", "جعفر صادق", "صادق", "مطلك", 1996, 3, "07700001014"),
-        DemoPerson("demo_m_15", "SH-9015", "باقر صادق", "صادق", "مطلك", 2000, 3, "07700001015"),
-        DemoPerson("demo_m_16", "SH-9016", "رضا جعفر", "جعفر", "صادق", 2016, 3, "07700001016"),
-        DemoPerson("demo_m_17", "SH-9017", "فلاح سلمان", "سلمان", "هادي", 1980, 4, "07700001017"),
-        DemoPerson("demo_m_18", "SH-9018", "ماجد سلمان", "سلمان", "هادي", 1986, 4, "07700001018"),
-        DemoPerson("demo_m_19", "SH-9019", "نور فلاح", "فلاح", "سلمان", 2004, 4, "07700001019"),
-        DemoPerson("demo_m_20", "SH-9020", "ياسر ماجد", "ماجد", "سلمان", 2013, 4, "07700001020"),
+        DemoPerson("demo_m_01", "SH-9001", "حيدر جاسم محمد", "-", "-", 1982, 0, "07700001001"),
+        DemoPerson("demo_m_02", "SH-9002", "كرار جاسم محمد", "-", "-", 1988, 0, "07700001002"),
+        DemoPerson("demo_m_03", "SH-9003", "مصطفى حيدر جاسم", "-", "-", 2005, 0, "07700001003"),
+        DemoPerson("demo_m_04", "SH-9004", "زين العابدين كرار جاسم", "-", "-", 2012, 0, "07700001004"),
+        DemoPerson("demo_m_05", "SH-9005", "حسن ظاهر علي", "-", "-", 1979, 1, "07700001005"),
+        DemoPerson("demo_m_06", "SH-9006", "حسين ظاهر علي", "-", "-", 1984, 1, "07700001006"),
+        DemoPerson("demo_m_07", "SH-9007", "علي حسن ظاهر", "-", "-", 2003, 1, "07700001007"),
+        DemoPerson("demo_m_08", "SH-9008", "أمير حسين ظاهر", "-", "-", 2014, 1, "07700001008"),
+        DemoPerson("demo_m_09", "SH-9009", "سعد عزيز كاظم", "-", "-", 1975, 2, "07700001009"),
+        DemoPerson("demo_m_10", "SH-9010", "أحمد سعد عزيز", "-", "-", 1999, 2, "07700001010"),
+        DemoPerson("demo_m_11", "SH-9011", "محمد سعد عزيز", "-", "-", 2002, 2, "07700001011"),
+        DemoPerson("demo_m_12", "SH-9012", "عباس عزيز كاظم", "-", "-", 1981, 2, "07700001012"),
+        DemoPerson("demo_m_13", "SH-9013", "صادق مطلك خلف", "-", "-", 1972, 3, "07700001013"),
+        DemoPerson("demo_m_14", "SH-9014", "جعفر صادق مطلك", "-", "-", 1996, 3, "07700001014"),
+        DemoPerson("demo_m_15", "SH-9015", "باقر صادق مطلك", "-", "-", 2000, 3, "07700001015"),
+        DemoPerson("demo_m_16", "SH-9016", "رضا جعفر صادق", "-", "-", 2016, 3, "07700001016"),
+        DemoPerson("demo_m_17", "SH-9017", "فلاح سلمان هادي", "-", "-", 1980, 4, "07700001017"),
+        DemoPerson("demo_m_18", "SH-9018", "ماجد سلمان هادي", "-", "-", 1986, 4, "07700001018"),
+        DemoPerson("demo_m_19", "SH-9019", "نور فلاح سلمان", "-", "-", 2004, 4, "07700001019"),
+        DemoPerson("demo_m_20", "SH-9020", "ياسر ماجد سلمان", "-", "-", 2013, 4, "07700001020"),
       )
 
       people.forEachIndexed { idx, p ->
@@ -151,6 +151,7 @@ class DemoDataSeeder(
         PaymentStatus.COMPLETED, PaymentStatus.PARTIAL, PaymentStatus.UNPAID,
         PaymentStatus.PARTIAL, PaymentStatus.EXEMPTED, PaymentStatus.COMPLETED
       )
+      val c1CountedIndices = c1Statuses.indices.filter { c1Statuses[it].isIncludedInDiyah }
       batch.set(
         db.collection("cases").document(case1Id),
         mapOf(
@@ -161,9 +162,9 @@ class DemoDataSeeder(
           "title" to "قضية صلح عشائري - حادث طريق",
           "description" to "قضية تجريبية لاختبار توزيع الحصص والدفعات الجزئية.",
           "targetAmount" to 6_000_000L,
-          "totalSharesAmount" to c1Shares.sum(),
-          "totalCollectedAmount" to c1Paid.sum(),
-          "includedCount" to c1Members.size.toLong(),
+          "totalSharesAmount" to c1CountedIndices.sumOf { c1Shares[it] },
+          "totalCollectedAmount" to c1CountedIndices.sumOf { c1Paid[it] },
+          "includedCount" to c1CountedIndices.size.toLong(),
           "status" to CaseStatus.OPEN.name,
           "demoData" to true,
           "createdByUid" to uid,

@@ -24,6 +24,7 @@ import com.example.model.Tribe
 import com.example.model.UiState
 import com.example.model.UserProfile
 import com.example.util.ClanFormatters
+import com.example.util.DiyahMath
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -53,6 +54,10 @@ data class DashboardMetrics(
   val totalRequiredAmount: Long = 0L,
   val totalCollectedAmount: Long = 0L,
   val totalRemainingAmount: Long = 0L,
+  val unknownBirthDateCount: Int = 0,
+  val totalDistributedSharesAmount: Long = 0L,
+  val totalExemptedAmount: Long = 0L,
+  val excludedPaidAmount: Long = 0L,
 )
 
 data class DiwanWorkspaceData(
@@ -239,13 +244,12 @@ class DiwanViewModel(
     val settings = settingsList.firstOrNull() ?: AppSettings()
     val threshold = settings.adultAgeThreshold.toInt().coerceIn(10, 30)
     val activeMembers = members.filter { it.status == MemberStatus.ACTIVE.name }
+    val unknownBirthDates = activeMembers.count { !ClanFormatters.hasKnownBirthDate(it.birthDateMillis) }
     val adults = activeMembers.count { ClanFormatters.isAdult(it.birthDateMillis, threshold) }
-    val minors = activeMembers.size - adults
+    val minors = (activeMembers.size - adults - unknownBirthDates).coerceAtLeast(0)
 
     val openCases = cases.count { it.status == CaseStatus.OPEN.name }
-    val requiredTotal = cases.sumOf { it.targetAmount }
-    val collected = caseMembers.sumOf { it.paidAmount }
-    val remaining = caseMembers.sumOf { it.effectiveRemainingForTotals }
+    val financialSummary = DiyahMath.summarizeWorkspace(cases, caseMembers)
 
     val hasDemo = branches.any { it.demoData } ||
       families.any { it.demoData } ||
@@ -281,9 +285,13 @@ class DiwanViewModel(
           adultsCount = adults,
           minorsCount = minors,
           openCasesCount = openCases,
-          totalRequiredAmount = requiredTotal,
-          totalCollectedAmount = collected,
-          totalRemainingAmount = remaining,
+          totalRequiredAmount = financialSummary.totalTargetAmount,
+          totalCollectedAmount = financialSummary.totalCollectedAmount,
+          totalRemainingAmount = financialSummary.totalRemainingAmount,
+          unknownBirthDateCount = unknownBirthDates,
+          totalDistributedSharesAmount = financialSummary.totalDistributedSharesAmount,
+          totalExemptedAmount = financialSummary.totalExemptedAmount,
+          excludedPaidAmount = financialSummary.excludedPaidAmount,
         ),
         hasDemoData = hasDemo,
       )
@@ -348,6 +356,13 @@ class DiwanViewModel(
     }
   }
 
+  fun updateTribeProfile(data: DiwanWorkspaceData, newName: String, newDescription: String?) {
+    val tribe = data.tribe ?: return
+    runAction("تم تحديث اسم ووصف العشيرة بنجاح") {
+      repository.updateTribeProfile(tribe, actorLabel(data), newName, newDescription)
+    }
+  }
+
   fun addBranch(data: DiwanWorkspaceData, name: String, notes: String?) {
     val tribe = data.tribe ?: return
     runAction("تمت إضافة الفخذ بنجاح") {
@@ -358,6 +373,13 @@ class DiwanViewModel(
   fun updateBranch(data: DiwanWorkspaceData, branch: Branch, newName: String, newNotes: String?) {
     runAction("تم تعديل بيانات الفخذ") {
       repository.updateBranch(branch, actorLabel(data), newName, newNotes)
+    }
+  }
+
+  fun setBranchArchived(data: DiwanWorkspaceData, branch: Branch, archived: Boolean) {
+    val msg = if (archived) "تمت أرشفة الفخذ (${branch.name})" else "تمت استعادة الفخذ (${branch.name})"
+    runAction(msg) {
+      repository.setBranchArchived(branch, actorLabel(data), archived)
     }
   }
 
@@ -387,11 +409,21 @@ class DiwanViewModel(
     }
   }
 
+  fun setFamilyArchived(data: DiwanWorkspaceData, family: Family, archived: Boolean) {
+    val msg = if (archived) "تمت أرشفة العائلة (${family.name})" else "تمت استعادة العائلة (${family.name})"
+    runAction(msg) {
+      repository.setFamilyArchived(
+        family = family,
+        parentBranch = data.branchesById[family.branchId],
+        actorName = actorLabel(data),
+        archived = archived,
+      )
+    }
+  }
+
   fun addMember(
     data: DiwanWorkspaceData,
     fullName: String,
-    fatherName: String,
-    grandFatherName: String,
     birthDateMillis: Long,
     primaryPhone: String,
     secondaryPhone: String?,
@@ -401,6 +433,16 @@ class DiwanViewModel(
     consentRecorded: Boolean,
   ) {
     val tribe = data.tribe ?: return
+    val duplicates = ClanFormatters.findDuplicateMembersByName(fullName, data.members)
+    if (duplicates.isNotEmpty()) {
+      _events.tryEmit(
+        UserEvent.Message(
+          text = "لا يمكن الحفظ: يوجد فرد مسجل بهذا الاسم مسبقاً (${duplicates.first().fullLineageName}).",
+          isError = true,
+        )
+      )
+      return
+    }
     val existingNums = data.members.map { it.membershipNumber }.toSet()
     val membershipNum = ClanFormatters.generateMembershipNumber(existingNums)
     runAction("تمت إضافة الفرد برقم عضوية $membershipNum") {
@@ -409,8 +451,6 @@ class DiwanViewModel(
         actorName = actorLabel(data),
         membershipNumber = membershipNum,
         fullName = fullName,
-        fatherName = fatherName,
-        grandFatherName = grandFatherName,
         birthDateMillis = birthDateMillis,
         primaryPhone = primaryPhone,
         secondaryPhone = secondaryPhone,
@@ -426,8 +466,6 @@ class DiwanViewModel(
     data: DiwanWorkspaceData,
     member: Member,
     fullName: String,
-    fatherName: String,
-    grandFatherName: String,
     birthDateMillis: Long,
     primaryPhone: String,
     secondaryPhone: String?,
@@ -435,13 +473,25 @@ class DiwanViewModel(
     familyId: String,
     notes: String?,
   ) {
+    val duplicates = ClanFormatters.findDuplicateMembersByName(
+      fullName = fullName,
+      existingMembers = data.members,
+      excludeMemberId = member.id,
+    )
+    if (duplicates.isNotEmpty()) {
+      _events.tryEmit(
+        UserEvent.Message(
+          text = "لا يمكن الحفظ: يوجد فرد آخر مسجل بهذا الاسم مسبقاً (${duplicates.first().fullLineageName}).",
+          isError = true,
+        )
+      )
+      return
+    }
     runAction("تم تحديث بيانات الفرد بنجاح") {
       repository.updateMember(
         existingMember = member,
         actorName = actorLabel(data),
         fullName = fullName,
-        fatherName = fatherName,
-        grandFatherName = grandFatherName,
         birthDateMillis = birthDateMillis,
         primaryPhone = primaryPhone,
         secondaryPhone = secondaryPhone,
@@ -466,6 +516,7 @@ class DiwanViewModel(
     targetAmount: Long,
     shares: List<DiwanRepository.MemberShareDraft>,
     selectionSummary: String? = null,
+    excludedSummary: String? = null,
     onCreated: (String) -> Unit,
   ) {
     val tribe = data.tribe ?: return
@@ -482,6 +533,7 @@ class DiwanViewModel(
         targetAmount = targetAmount,
         shares = shares,
         selectionSummary = selectionSummary,
+        excludedSummary = excludedSummary,
       )
       _isBusy.value = false
       res.onSuccess { caseId ->
@@ -496,6 +548,43 @@ class DiwanViewModel(
   fun updateCaseStatus(data: DiwanWorkspaceData, diyahCase: DiyahCase, newStatus: CaseStatus) {
     runAction("تم تحديث حالة القضية إلى ${newStatus.arabicLabel}") {
       repository.updateCaseStatus(diyahCase, actorLabel(data), newStatus)
+    }
+  }
+
+  fun updateDiyahCase(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    newTitle: String,
+    newDescription: String?,
+    newTargetAmount: Long,
+  ) {
+    runAction("تم تعديل بيانات الدية بنجاح") {
+      repository.updateDiyahCase(
+        diyahCase = diyahCase,
+        actorName = actorLabel(data),
+        newTitle = newTitle,
+        newDescription = newDescription,
+        newTargetAmount = newTargetAmount,
+      )
+    }
+  }
+
+  fun cancelUncollectedCase(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    reason: String,
+    onCancelled: () -> Unit = {},
+  ) {
+    viewModelScope.launch {
+      _isBusy.value = true
+      val res = repository.cancelUncollectedCase(diyahCase, actorLabel(data), reason)
+      _isBusy.value = false
+      res.onSuccess {
+        _events.emit(UserEvent.Message("تم إلغاء الدية غير المحصّلة وتوثيق ذلك في سجل التدقيق"))
+        onCancelled()
+      }.onFailure { err ->
+        _events.emit(UserEvent.Message(friendlyArabicError(err), isError = true))
+      }
     }
   }
 
@@ -559,6 +648,16 @@ class DiwanViewModel(
   ) {
     runAction("تم تحديث حصة الفرد بنجاح") {
       repository.updateCaseMemberShare(diyahCase, caseMember, actorLabel(data), newShareAmount)
+    }
+  }
+
+  fun recalculateCasePerHeadShares(
+    data: DiwanWorkspaceData,
+    diyahCase: DiyahCase,
+    caseMembers: List<CaseMember>,
+  ) {
+    runAction("تمت إعادة توزيع الدية بالتساوي على عدد الرؤوس المشمولة") {
+      repository.recalculateCasePerHeadShares(diyahCase, caseMembers, actorLabel(data))
     }
   }
 
@@ -731,8 +830,16 @@ class DiwanViewModel(
 
   fun restoreBackup(data: DiwanWorkspaceData, jsonText: String) {
     val tribe = data.tribe ?: return
-    runAction("تمت استعادة النسخة الاحتياطية بنجاح") {
-      backupManager.restoreBackup(tribe, actorLabel(data), jsonText)
+    viewModelScope.launch {
+      _isBusy.value = true
+      val res = backupManager.restoreBackup(tribe, actorLabel(data), jsonText)
+      _isBusy.value = false
+      res.onSuccess { summary ->
+        val msg = "تمت الاستعادة بنجاح: إنشاء ${summary.createdCount}، تحديث ${summary.updatedCount}، وحفظ ${summary.preservedAuditLogsCount} سجل تدقيق."
+        _events.emit(UserEvent.Message(msg, isError = false))
+      }.onFailure { err ->
+        _events.emit(UserEvent.Message(friendlyArabicError(err), isError = true))
+      }
     }
   }
 }

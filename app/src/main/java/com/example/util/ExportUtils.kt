@@ -18,12 +18,15 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.FileProvider
+import com.example.model.AppSettings
+import com.example.model.AuditLog
 import com.example.model.Branch
 import com.example.model.CaseMember
 import com.example.model.DiyahCase
 import com.example.model.Family
 import com.example.model.Member
 import com.example.model.Payment
+import com.example.model.Tribe
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -43,21 +46,25 @@ object ExportUtils {
     adultAgeThreshold: Int,
   ): String {
     val sb = StringBuilder("\uFEFF")
-    sb.appendLine("رقم العضوية,الاسم الكامل,اسم الأب,اسم الجد,الفخذ,العائلة,العمر,التصنيف,الهاتف الأساسي,الهاتف البديل,الحالة")
+    sb.appendLine("رقم العضوية,الاسم الكامل,الفخذ,العائلة,العمر,التصنيف,الهاتف الأساسي,الهاتف البديل,الحالة")
     members.forEach { m ->
+      val hasBirthDate = ClanFormatters.hasKnownBirthDate(m.birthDateMillis)
       val age = ClanFormatters.calculateAgeYears(m.birthDateMillis)
-      val ageLabel = if (age >= adultAgeThreshold) "بالغ" else "غير بالغ"
+      val ageText = if (hasBirthDate) age.toString() else "غير محدد"
+      val ageLabel = when {
+        !hasBirthDate -> "غير محدد التاريخ"
+        ClanFormatters.isAdult(m.birthDateMillis, adultAgeThreshold) -> "بالغ"
+        else -> "غير بالغ"
+      }
       val branch = branchesById[m.branchId]?.name ?: "-"
       val family = familiesById[m.familyId]?.name ?: "-"
       sb.appendLine(
         listOf(
           m.membershipNumber,
-          m.fullName,
-          m.fatherName,
-          m.grandFatherName,
+          m.fullLineageName,
           branch,
           family,
-          age.toString(),
+          ageText,
           ageLabel,
           m.primaryPhone,
           m.secondaryPhone ?: "",
@@ -72,11 +79,17 @@ object ExportUtils {
     diyahCase: DiyahCase,
     caseMembers: List<CaseMember>,
   ): String {
+    val summary = DiyahMath.summarizeCase(diyahCase, caseMembers)
     val sb = StringBuilder("\uFEFF")
     sb.appendLine("القضية,${csvEscape(diyahCase.title)},المرجع,${csvEscape(diyahCase.referenceNumber)}")
-    sb.appendLine("المبلغ المستهدف,${diyahCase.targetAmount},إجمالي الحصص,${diyahCase.totalSharesAmount},المحصل,${diyahCase.totalCollectedAmount}")
+    sb.appendLine(
+      "المبلغ الإجمالي المستهدف,${diyahCase.targetAmount},عدد الرؤوس المشمولة,${summary.includedCount},حصة الفرد,${csvEscape(summary.formattedPerHeadShare())},الموزع في الحصص,${summary.totalSharesAmount},إجمالي المحصل,${summary.totalCollectedAmount},المتبقي الفعلي,${summary.totalRemainingAmount}"
+    )
+    sb.appendLine(
+      "عدد الممتنعين,${summary.refusedCount},عدد المعفيين,${summary.exemptedCount},عدد غير الداخلين,${summary.notIncludedCount},المبلغ المعفى,${summary.totalExemptedAmount},مدفوع مستبعد/معفى محفوظ,${summary.excludedPaidAmount + summary.exemptedPaidAmount}"
+    )
     sb.appendLine()
-    sb.appendLine("الاسم,الفخذ,العائلة,الحصة (د.ع),المدفوع (د.ع),المتبقي (د.ع),الحالة,سبب الإعفاء/الامتناع/الاستبعاد,الجهة المعتمدة")
+    sb.appendLine("الاسم,الفخذ,العائلة,الحصة (د.ع),المدفوع (د.ع),المتبقي الفعلي (د.ع),الحالة,سبب الإعفاء/الامتناع/الاستبعاد,الجهة المعتمدة")
     caseMembers.forEach { cm ->
       val reasonNote = listOfNotNull(
         cm.exemptionReason,
@@ -88,9 +101,9 @@ object ExportUtils {
           cm.memberName,
           cm.branchName,
           cm.familyName,
-          cm.shareAmount.toString(),
+          cm.effectiveShareForTotals.toString(),
           cm.paidAmount.toString(),
-          cm.remainingAmount.toString(),
+          cm.effectiveRemainingForTotals.toString(),
           cm.statusEnum.arabicLabel,
           reasonNote,
           cm.exemptionApprovedBy ?: cm.excludedByName ?: cm.addedByName ?: "",
@@ -135,20 +148,20 @@ object ExportUtils {
     val contentWidth = (pageWidth - margin * 2).toInt()
 
     val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.parseColor("#173D30")
+      color = Color.parseColor("#1A1917")
       textSize = 18f
       isFakeBoldText = true
     }
     val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.parseColor("#5A665E")
+      color = Color.parseColor("#6B665D")
       textSize = 11f
     }
     val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-      color = Color.parseColor("#202923")
+      color = Color.parseColor("#1A1917")
       textSize = 10f
     }
     val headerBgPaint = Paint().apply {
-      color = Color.parseColor("#173D30")
+      color = Color.parseColor("#1A1917")
       style = Paint.Style.FILL
     }
     val headerTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -157,12 +170,16 @@ object ExportUtils {
       isFakeBoldText = true
     }
     val rowAltPaint = Paint().apply {
-      color = Color.parseColor("#F6F7F5")
+      color = Color.parseColor("#FAF8F4")
       style = Paint.Style.FILL
     }
     val linePaint = Paint().apply {
-      color = Color.parseColor("#D6B77A")
+      color = Color.parseColor("#B58E44")
       strokeWidth = 1.5f
+    }
+    val rowDividerPaint = Paint().apply {
+      color = Color.parseColor("#E4DFD6")
+      strokeWidth = 0.7f
     }
 
     var pageNumber = 1
@@ -171,11 +188,23 @@ object ExportUtils {
     var canvas = page.canvas
     var y = margin
 
-    fun drawRtlText(text: String, paint: TextPaint, xLeft: Float, width: Int, startY: Float): Float {
-      val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(20))
+    fun startNewPage() {
+      doc.finishPage(page)
+      pageNumber++
+      pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+      page = doc.startPage(pageInfo)
+      canvas = page.canvas
+      y = margin
+    }
+
+    fun buildRtlLayout(text: String, paint: TextPaint, width: Int): StaticLayout =
+      StaticLayout.Builder.obtain(text, 0, text.length, paint, width.coerceAtLeast(20))
         .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
         .setIncludePad(false)
         .build()
+
+    fun drawRtlText(text: String, paint: TextPaint, xLeft: Float, width: Int, startY: Float): Float {
+      val layout = buildRtlLayout(text, paint, width)
       canvas.save()
       canvas.translate(xLeft, startY)
       layout.draw(canvas)
@@ -189,7 +218,15 @@ object ExportUtils {
     y += 12f
 
     summaryLines.forEach { line ->
-      y = drawRtlText(line, bodyPaint, margin, contentWidth, y) + 4f
+      val lineLayout = buildRtlLayout(line, bodyPaint, contentWidth)
+      if (y + lineLayout.height > pageHeight - margin - 40f) {
+        startNewPage()
+      }
+      canvas.save()
+      canvas.translate(margin, y)
+      lineLayout.draw(canvas)
+      canvas.restore()
+      y += lineLayout.height + 4f
     }
     y += 10f
 
@@ -206,28 +243,34 @@ object ExportUtils {
       y += 26f
     }
 
+    if (y > pageHeight - margin - 40f) {
+      startNewPage()
+    }
     drawTableHeader()
 
     rows.forEachIndexed { rowIdx, row ->
-      if (y > pageHeight - margin - 40f) {
-        doc.finishPage(page)
-        pageNumber++
-        pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
-        page = doc.startPage(pageInfo)
-        canvas = page.canvas
-        y = margin
+      val cellLayouts = row.take(colCount).map { cell ->
+        buildRtlLayout(cell, bodyPaint, colWidth - 8)
+      }
+      val maxTextHeight = cellLayouts.maxOfOrNull { it.height } ?: 14
+      val rowHeight = maxOf(22f, maxTextHeight + 10f)
+
+      if (y + rowHeight > pageHeight - margin - 12f) {
+        startNewPage()
         drawTableHeader()
       }
       if (rowIdx % 2 == 1) {
-        canvas.drawRect(margin, y, pageWidth - margin, y + 22f, rowAltPaint)
+        canvas.drawRect(margin, y, pageWidth - margin, y + rowHeight, rowAltPaint)
       }
-      var maxBottom = y + 20f
-      row.take(colCount).forEachIndexed { colIdx, cell ->
+      cellLayouts.forEachIndexed { colIdx, layout ->
         val colLeft = pageWidth - margin - (colIdx + 1) * colWidth
-        val bottom = drawRtlText(cell, bodyPaint, colLeft + 4f, colWidth - 8, y + 5f)
-        if (bottom + 4f > maxBottom) maxBottom = bottom + 4f
+        canvas.save()
+        canvas.translate(colLeft + 4f, y + 5f)
+        layout.draw(canvas)
+        canvas.restore()
       }
-      y = maxBottom + 2f
+      canvas.drawLine(margin, y + rowHeight, pageWidth - margin, y + rowHeight, rowDividerPaint)
+      y += rowHeight + 1f
     }
 
     doc.finishPage(page)
@@ -305,10 +348,37 @@ object ExportUtils {
     cases: List<DiyahCase>,
     caseMembers: List<CaseMember>,
     payments: List<Payment>,
+    tribe: Tribe? = null,
+    settings: AppSettings? = null,
+    auditLogs: List<AuditLog> = emptyList(),
   ): String {
     val root = JSONObject()
-    root.put("version", 1)
+    root.put("version", 2)
     root.put("exportedAtMillis", System.currentTimeMillis())
+
+    if (tribe != null) {
+      root.put(
+        "tribe",
+        JSONObject().apply {
+          put("id", tribe.id)
+          put("name", tribe.name)
+          put("description", tribe.description)
+        }
+      )
+    }
+
+    if (settings != null) {
+      root.put(
+        "app_settings",
+        JSONObject().apply {
+          put("id", settings.id)
+          put("adultAgeThreshold", settings.adultAgeThreshold)
+          put("currencyCode", settings.currencyCode)
+          put("privacyPolicyText", settings.privacyPolicyText)
+          put("retentionPolicyDays", settings.retentionPolicyDays)
+        }
+      )
+    }
 
     val branchesArr = JSONArray()
     branches.forEach { b ->
@@ -346,9 +416,9 @@ object ExportUtils {
           put("branchId", m.branchId)
           put("familyId", m.familyId)
           put("membershipNumber", m.membershipNumber)
-          put("fullName", m.fullName)
-          put("fatherName", m.fatherName)
-          put("grandFatherName", m.grandFatherName)
+          put("fullName", m.fullLineageName)
+          put("fatherName", "-")
+          put("grandFatherName", "-")
           put("birthDateMillis", m.birthDateMillis)
           put("primaryPhone", m.primaryPhone)
           put("secondaryPhone", m.secondaryPhone ?: "")
@@ -399,6 +469,10 @@ object ExportUtils {
           put("refusalReason", cm.refusalReason ?: "")
           put("refusalNotes", cm.refusalNotes ?: "")
           put("exclusionReason", cm.exclusionReason ?: "")
+          put("addedByUid", cm.addedByUid ?: "")
+          put("addedByName", cm.addedByName ?: "")
+          put("excludedByUid", cm.excludedByUid ?: "")
+          put("excludedByName", cm.excludedByName ?: "")
         }
       )
     }
@@ -425,6 +499,38 @@ object ExportUtils {
       )
     }
     root.put("payments", payArr)
+
+    val auditArr = JSONArray()
+    auditLogs.forEach { log ->
+      auditArr.put(
+        JSONObject().apply {
+          put("id", log.id)
+          put("actorUid", log.actorUid)
+          put("actorName", log.actorName)
+          put("actionType", log.actionType)
+          put("entityType", log.entityType)
+          put("entityId", log.entityId)
+          put("summary", log.summary)
+          put("oldValue", log.oldValue ?: "")
+          put("newValue", log.newValue ?: "")
+          put("createdAtMillis", log.createdAt?.toDate()?.time ?: 0L)
+        }
+      )
+    }
+    root.put("audit_logs", auditArr)
+
+    root.put(
+      "integrity",
+      JSONObject().apply {
+        put("branches", branches.size)
+        put("families", families.size)
+        put("members", members.size)
+        put("cases", cases.size)
+        put("caseMembers", caseMembers.size)
+        put("payments", payments.size)
+        put("auditLogs", auditLogs.size)
+      }
+    )
 
     return root.toString(2)
   }

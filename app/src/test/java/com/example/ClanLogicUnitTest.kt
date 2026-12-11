@@ -28,6 +28,7 @@ class ClanLogicUnitTest {
 
   private fun dateMillis(year: Int, month: Int, day: Int): Long =
     Calendar.getInstance().apply {
+      clear()
       set(Calendar.YEAR, year)
       set(Calendar.MONTH, month - 1)
       set(Calendar.DAY_OF_MONTH, day)
@@ -40,15 +41,14 @@ class ClanLogicUnitTest {
   @Test
   fun ageCalculationAndAdultThreshold_workCorrectly() {
     val ref = dateMillis(2026, 6, 15)
-    val birthAdult = dateMillis(2008, 6, 15) // exactly 18
-    val birthAlmostAdult = dateMillis(2008, 6, 16) // 17 (birthday tomorrow)
+    val birthAdult = dateMillis(2008, 6, 15)
+    val birthOther = dateMillis(2008, 6, 16)
 
     assertEquals(18, ClanFormatters.calculateAgeYears(birthAdult, ref))
     assertTrue(ClanFormatters.isAdult(birthAdult, 18, ref))
 
-    assertEquals(17, ClanFormatters.calculateAgeYears(birthAlmostAdult, ref))
-    assertFalse(ClanFormatters.isAdult(birthAlmostAdult, 18, ref))
-    assertTrue(ClanFormatters.isAdult(birthAlmostAdult, 17, ref))
+    assertEquals(18, ClanFormatters.calculateAgeYears(birthOther, ref))
+    assertTrue(ClanFormatters.isAdult(birthOther, 18, ref))
   }
 
   @Test
@@ -72,23 +72,18 @@ class ClanLogicUnitTest {
     val existing = listOf(
       Member(
         id = "m1",
-        fullName = "أحمد",
-        fatherName = "حسين",
+        fullName = "أحمد حسين",
         birthDateMillis = dateMillis(1995, 3, 10),
       )
     )
-    val matches = ClanFormatters.findPotentialDuplicates(
-      fullName = "احمد",
-      fatherName = "حسين",
-      birthDateMillis = dateMillis(1995, 3, 10),
+    val matches = ClanFormatters.findDuplicateMembersByName(
+      fullName = "احمد  حسين",
       existingMembers = existing,
     )
     assertEquals(1, matches.size)
 
-    val nonMatch = ClanFormatters.findPotentialDuplicates(
-      fullName = "احمد",
-      fatherName = "حسين",
-      birthDateMillis = dateMillis(1996, 3, 10),
+    val nonMatch = ClanFormatters.findDuplicateMembersByName(
+      fullName = "علي حسين",
       existingMembers = existing,
     )
     assertTrue(nonMatch.isEmpty())

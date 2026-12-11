@@ -21,6 +21,10 @@ import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.example.model.UserStatus
 import com.example.util.ClanFormatters
+import com.example.util.DiyahCaseSafety
+import com.example.util.DiyahMath
+import com.example.util.FieldPatchHelper
+import com.example.util.OptionalFieldPatch
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -61,6 +65,17 @@ class DiwanRepository(
     val uid = auth.currentUser?.uid
     check(!uid.isNullOrBlank()) { "يجب تسجيل الدخول بحساب Google قبل تنفيذ هذه العملية." }
     return uid
+  }
+
+  private fun MutableMap<String, Any>.putOptionalField(
+    key: String,
+    raw: String?,
+    maxLength: Int,
+  ) {
+    when (val patch = FieldPatchHelper.optionalPatch(raw, maxLength)) {
+      is OptionalFieldPatch.SetValue -> this[key] = patch.value
+      OptionalFieldPatch.DeleteField -> this[key] = FieldValue.delete()
+    }
   }
 
   private fun <T> Query.safeSnapshots(
@@ -705,6 +720,31 @@ class DiwanRepository(
         )
       }
       batch.commit().await()
+      val acceptedActorName = if (invite.roleEnum == UserRole.SHEIKH) {
+        invite.staffName.trim().ifBlank { displayName.trim() }.ifBlank { "الشيخ" }.take(100)
+      } else {
+        displayName.trim().ifBlank { invite.staffName }.ifBlank { "الإدارة" }.take(100)
+      }
+      val ownerForLog = if (invite.roleEnum == UserRole.SHEIKH) uid else invite.ownerUid
+      val staffForLog = if (invite.roleEnum == UserRole.SHEIKH) listOf(uid) else listOf(invite.ownerUid, uid).distinct()
+      runCatching {
+        val auditBatch = db.batch()
+        appendAuditLogToBatch(
+          batch = auditBatch,
+          tribeId = invite.tribeId,
+          ownerUid = ownerForLog,
+          staffUids = staffForLog,
+          actorUid = uid,
+          actorName = acceptedActorName,
+          actionType = "INVITE_ACCEPT",
+          entityType = "INVITE",
+          entityId = invite.id,
+          summary = "قبول دعوة الانضمام وتفعيل الحساب ($normalizedInviteEmail)",
+          oldValue = InviteStatus.PENDING.name,
+          newValue = "${InviteStatus.ACCEPTED.name} | ${invite.role}",
+        )
+        auditBatch.commit().await()
+      }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -744,6 +784,56 @@ class DiwanRepository(
       "createdAt" to FieldValue.serverTimestamp(),
     ).filterValues { it != null } as Map<String, Any>
     batch.set(logRef, payload)
+  }
+
+  // --- Tribe Identity ---
+
+  suspend fun updateTribeProfile(
+    tribe: Tribe,
+    actorName: String,
+    newName: String,
+    newDescription: String?,
+  ): Result<Unit> {
+    val path = "tribes/${tribe.id}"
+    return try {
+      val uid = requireUserId()
+      require(tribe.ownerUid == uid) { "تعديل اسم ووصف العشيرة متاح للشيخ مالك الديوان فقط." }
+      val trimmedName = newName.trim()
+      require(trimmedName.length in 1..120) { "اسم العشيرة أو الديوان يجب أن يكون بين 1 و 120 حرفاً." }
+      val cleanDesc = FieldPatchHelper.sanitizeTribeDescription(newDescription)
+      val safeActor = actorName.trim().ifBlank { "الشيخ" }.take(120)
+      val staffUids = (tribe.staffUids + tribe.ownerUid).distinct().take(50)
+      val batch = db.batch()
+      batch.update(
+        db.collection("tribes").document(tribe.id),
+        mapOf(
+          "name" to trimmedName,
+          "description" to cleanDesc,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      )
+      appendAuditLogToBatch(
+        batch = batch,
+        tribeId = tribe.id,
+        ownerUid = tribe.ownerUid,
+        staffUids = staffUids,
+        actorUid = uid,
+        actorName = safeActor,
+        actionType = "TRIBE_UPDATE",
+        entityType = "TRIBE",
+        entityId = tribe.id,
+        summary = "تحديث هوية العشيرة والديوان: $trimmedName",
+        oldValue = "${tribe.name} | ${tribe.description.ifBlank { "بدون وصف" }}",
+        newValue = "$trimmedName | ${cleanDesc.ifBlank { "بدون وصف" }}",
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
   }
 
   // --- Branches & Families ---
@@ -799,21 +889,54 @@ class DiwanRepository(
       val uid = requireUserId()
       val trimmed = newName.trim()
       require(trimmed.length in 1..120) { "اسم الفخذ يجب أن يكون بين 1 و 120 حرفاً." }
+      val cleanNotes = FieldPatchHelper.normalizeOptional(newNotes, 500)
       val batch = db.batch()
       val docRef = db.collection("branches").document(branch.id)
       val updateMap = mutableMapOf<String, Any>(
         "name" to trimmed,
         "updatedAt" to FieldValue.serverTimestamp(),
       )
-      val cleanNotes = newNotes?.trim()?.take(500)
-      if (!cleanNotes.isNullOrEmpty()) {
-        updateMap["notes"] = cleanNotes
-      }
+      updateMap.putOptionalField("notes", newNotes, 500)
       batch.update(docRef, updateMap)
       appendAuditLogToBatch(
         batch, branch.tribeId, branch.ownerUid, branch.staffUids, uid, actorName,
-        "BRANCH_UPDATE", "BRANCH", branch.id, "تعديل اسم فخذ إلى: $trimmed",
-        oldValue = branch.name, newValue = trimmed
+        "BRANCH_UPDATE", "BRANCH", branch.id, "تعديل بيانات فخذ: $trimmed",
+        oldValue = "${branch.name} | ملاحظات: ${branch.notes ?: "لا توجد"}",
+        newValue = "$trimmed | ملاحظات: ${cleanNotes ?: "لا توجد"}",
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun setBranchArchived(
+    branch: Branch,
+    actorName: String,
+    archived: Boolean,
+  ): Result<Unit> {
+    val path = "branches/${branch.id}"
+    return try {
+      val uid = requireUserId()
+      val batch = db.batch()
+      batch.update(
+        db.collection("branches").document(branch.id),
+        mapOf(
+          "archived" to archived,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      )
+      val action = if (archived) "BRANCH_ARCHIVE" else "BRANCH_RESTORE"
+      val label = if (archived) "أرشفة الفخذ" else "استعادة الفخذ"
+      appendAuditLogToBatch(
+        batch, branch.tribeId, branch.ownerUid, branch.staffUids, uid, actorName,
+        action, "BRANCH", branch.id, "$label: ${branch.name}",
+        oldValue = if (branch.archived) "مؤرشف" else "نشط",
+        newValue = if (archived) "مؤرشف" else "نشط",
       )
       batch.commit().await()
       Result.success(Unit)
@@ -884,6 +1007,8 @@ class DiwanRepository(
       val trimmed = newName.trim()
       require(trimmed.length in 1..120) { "اسم العائلة يجب أن يكون بين 1 و 120 حرفاً." }
       require(newBranchId.isNotBlank()) { "يجب اختيار الفخذ التابع للعائلة." }
+      val cleanPhone = FieldPatchHelper.normalizeOptional(headPhone, 30)
+      val cleanNotes = FieldPatchHelper.normalizeOptional(notes, 500)
       val batch = db.batch()
       val docRef = db.collection("families").document(family.id)
       val updateMap = mutableMapOf<String, Any>(
@@ -891,13 +1016,54 @@ class DiwanRepository(
         "name" to trimmed,
         "updatedAt" to FieldValue.serverTimestamp(),
       )
-      headPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(30)?.let { updateMap["headPhone"] = it }
-      notes?.trim()?.takeIf { it.isNotEmpty() }?.take(500)?.let { updateMap["notes"] = it }
+      updateMap.putOptionalField("headPhone", headPhone, 30)
+      updateMap.putOptionalField("notes", notes, 500)
       batch.update(docRef, updateMap)
       appendAuditLogToBatch(
         batch, family.tribeId, family.ownerUid, family.staffUids, uid, actorName,
         "FAMILY_UPDATE", "FAMILY", family.id, "تعديل بيانات عائلة: $trimmed",
-        oldValue = family.name, newValue = trimmed
+        oldValue = "${family.name} | هاتف: ${family.headPhone ?: "لا يوجد"} | ملاحظات: ${family.notes ?: "لا توجد"}",
+        newValue = "$trimmed | هاتف: ${cleanPhone ?: "لا يوجد"} | ملاحظات: ${cleanNotes ?: "لا توجد"}",
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun setFamilyArchived(
+    family: Family,
+    parentBranch: Branch?,
+    actorName: String,
+    archived: Boolean,
+  ): Result<Unit> {
+    val path = "families/${family.id}"
+    return try {
+      val uid = requireUserId()
+      if (!archived) {
+        require(parentBranch?.archived != true) {
+          "لا يمكن استعادة العائلة لأن الفخذ التابع لها مؤرشف. يرجى استعادة الفخذ أولاً."
+        }
+      }
+      val batch = db.batch()
+      batch.update(
+        db.collection("families").document(family.id),
+        mapOf(
+          "archived" to archived,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      )
+      val action = if (archived) "FAMILY_ARCHIVE" else "FAMILY_RESTORE"
+      val label = if (archived) "أرشفة العائلة" else "استعادة العائلة"
+      appendAuditLogToBatch(
+        batch, family.tribeId, family.ownerUid, family.staffUids, uid, actorName,
+        action, "FAMILY", family.id, "$label: ${family.name}",
+        oldValue = if (family.archived) "مؤرشف" else "نشط",
+        newValue = if (archived) "مؤرشف" else "نشط",
       )
       batch.commit().await()
       Result.success(Unit)
@@ -916,8 +1082,6 @@ class DiwanRepository(
     actorName: String,
     membershipNumber: String,
     fullName: String,
-    fatherName: String,
-    grandFatherName: String,
     birthDateMillis: Long,
     primaryPhone: String,
     secondaryPhone: String?,
@@ -929,10 +1093,10 @@ class DiwanRepository(
     val path = "members"
     return try {
       val uid = requireUserId()
-      require(fullName.trim().length in 2..120) { "الاسم الكامل يجب أن يكون حرفين على الأقل." }
-      require(fatherName.trim().length in 1..80) { "يرجى إدخال اسم الأب." }
-      require(grandFatherName.trim().length in 1..80) { "يرجى إدخال اسم الجد." }
-      require(primaryPhone.trim().length in 5..30) { "رقم الهاتف الأساسي غير صالح." }
+      val cleanFullName = fullName.trim().replace(Regex("\\s+"), " ").take(120)
+      require(cleanFullName.length >= 2) { "الاسم الكامل يجب أن يكون حرفين على الأقل." }
+      val cleanPrimaryPhone = primaryPhone.trim()
+      require(cleanPrimaryPhone.length <= 30) { "رقم الهاتف الأساسي طويل جداً (الحد الأقصى 30 حرفاً)." }
       require(branchId.isNotBlank() && familyId.isNotBlank()) { "يجب ربط الفرد بفخذ وعائلة." }
       require(consentRecorded) { "يجب تأكيد الموافقة على حفظ البيانات وفق سياسة الخصوصية." }
 
@@ -946,11 +1110,11 @@ class DiwanRepository(
         "ownerUid" to tribe.ownerUid,
         "staffUids" to staffUids,
         "membershipNumber" to membershipNumber.trim().take(40),
-        "fullName" to fullName.trim().take(120),
-        "fatherName" to fatherName.trim().take(80),
-        "grandFatherName" to grandFatherName.trim().take(80),
+        "fullName" to cleanFullName,
+        "fatherName" to "-",
+        "grandFatherName" to "-",
         "birthDateMillis" to birthDateMillis,
-        "primaryPhone" to primaryPhone.trim().take(30),
+        "primaryPhone" to cleanPrimaryPhone,
         "secondaryPhone" to secondaryPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(30),
         "notes" to notes?.trim()?.takeIf { it.isNotEmpty() }?.take(1000),
         "consentRecorded" to consentRecorded,
@@ -963,8 +1127,8 @@ class DiwanRepository(
       appendAuditLogToBatch(
         batch, tribe.id, tribe.ownerUid, staffUids, uid, actorName,
         "MEMBER_ADD", "MEMBER", docRef.id,
-        "إضافة فرد جديد: ${fullName.trim()} (${membershipNumber.trim()})",
-        newValue = "${fullName.trim()} ${fatherName.trim()} ${grandFatherName.trim()}"
+        "إضافة فرد جديد: $cleanFullName (${membershipNumber.trim()})",
+        newValue = cleanFullName
       )
       batch.commit().await()
       Result.success(Unit)
@@ -980,8 +1144,6 @@ class DiwanRepository(
     existingMember: Member,
     actorName: String,
     fullName: String,
-    fatherName: String,
-    grandFatherName: String,
     birthDateMillis: Long,
     primaryPhone: String,
     secondaryPhone: String?,
@@ -992,27 +1154,29 @@ class DiwanRepository(
     val path = "members/${existingMember.id}"
     return try {
       val uid = requireUserId()
-      require(fullName.trim().length in 2..120) { "الاسم الكامل يجب أن يكون حرفين على الأقل." }
-      require(fatherName.trim().length in 1..80) { "يرجى إدخال اسم الأب." }
-      require(grandFatherName.trim().length in 1..80) { "يرجى إدخال اسم الجد." }
-      require(primaryPhone.trim().length in 5..30) { "رقم الهاتف الأساسي غير صالح." }
+      val cleanFullName = fullName.trim().replace(Regex("\\s+"), " ").take(120)
+      require(cleanFullName.length >= 2) { "الاسم الكامل يجب أن يكون حرفين على الأقل." }
+      val cleanPrimaryPhone = primaryPhone.trim()
+      require(cleanPrimaryPhone.length <= 30) { "رقم الهاتف الأساسي طويل جداً (الحد الأقصى 30 حرفاً)." }
       require(branchId.isNotBlank() && familyId.isNotBlank()) { "يجب ربط الفرد بفخذ وعائلة." }
 
       val transferredFamily = existingMember.familyId != familyId || existingMember.branchId != branchId
+      val cleanSecondary = FieldPatchHelper.normalizeOptional(secondaryPhone, 30)
+      val cleanNotes = FieldPatchHelper.normalizeOptional(notes, 1000)
       val batch = db.batch()
       val docRef = db.collection("members").document(existingMember.id)
       val updateMap = mutableMapOf<String, Any>(
         "branchId" to branchId,
         "familyId" to familyId,
-        "fullName" to fullName.trim().take(120),
-        "fatherName" to fatherName.trim().take(80),
-        "grandFatherName" to grandFatherName.trim().take(80),
+        "fullName" to cleanFullName,
+        "fatherName" to "-",
+        "grandFatherName" to "-",
         "birthDateMillis" to birthDateMillis,
-        "primaryPhone" to primaryPhone.trim().take(30),
+        "primaryPhone" to cleanPrimaryPhone,
         "updatedAt" to FieldValue.serverTimestamp(),
       )
-      secondaryPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(30)?.let { updateMap["secondaryPhone"] = it }
-      notes?.trim()?.takeIf { it.isNotEmpty() }?.take(1000)?.let { updateMap["notes"] = it }
+      updateMap.putOptionalField("secondaryPhone", secondaryPhone, 30)
+      updateMap.putOptionalField("notes", notes, 1000)
       batch.update(docRef, updateMap)
 
       appendAuditLogToBatch(
@@ -1025,9 +1189,9 @@ class DiwanRepository(
         if (transferredFamily) "MEMBER_TRANSFER" else "MEMBER_UPDATE",
         "MEMBER",
         existingMember.id,
-        if (transferredFamily) "نقل/تعديل سجل الفرد: ${fullName.trim()}" else "تعديل بيانات الفرد: ${fullName.trim()}",
-        oldValue = "${existingMember.fullLineageName} | ${existingMember.primaryPhone}",
-        newValue = "${fullName.trim()} ${fatherName.trim()} ${grandFatherName.trim()} | ${primaryPhone.trim()}"
+        if (transferredFamily) "نقل/تعديل سجل الفرد: $cleanFullName" else "تعديل بيانات الفرد: $cleanFullName",
+        oldValue = "${existingMember.fullLineageName} | ${existingMember.primaryPhone.ifBlank { "لا يوجد" }} | بديل: ${existingMember.secondaryPhone ?: "لا يوجد"}",
+        newValue = "$cleanFullName | ${cleanPrimaryPhone.ifBlank { "لا يوجد" }} | بديل: ${cleanSecondary ?: "لا يوجد"} | ملاحظات: ${cleanNotes ?: "لا توجد"}"
       )
       batch.commit().await()
       Result.success(Unit)
@@ -1090,6 +1254,7 @@ class DiwanRepository(
     targetAmount: Long,
     shares: List<MemberShareDraft>,
     selectionSummary: String? = null,
+    excludedSummary: String? = null,
   ): Result<String> {
     val path = "cases"
     return try {
@@ -1153,11 +1318,12 @@ class DiwanRepository(
         firstBatch.set(cmRef, cmPayload)
       }
       val methodNote = selectionSummary?.takeIf { it.isNotBlank() }?.let { " | طريقة الاختيار: $it" }.orEmpty()
+      val excludedNote = excludedSummary?.takeIf { it.isNotBlank() }?.let { " | المستبعدون يدوياً: $it" }.orEmpty()
       appendAuditLogToBatch(
         firstBatch, tribe.id, tribe.ownerUid, staffUids, uid, safeActor,
         "CASE_CREATE", "CASE", caseRef.id,
         "إنشاء دية جديدة: ${title.trim()} (${uniqueShares.size} مشمول، إجمالي الحصص ${ClanFormatters.formatIqd(totalShares)})",
-        newValue = "المستهدف: ${ClanFormatters.formatIqd(targetAmount)}$methodNote"
+        newValue = "المستهدف: ${ClanFormatters.formatIqd(targetAmount)}$methodNote$excludedNote"
       )
       firstBatch.commit().await()
 
@@ -1235,6 +1401,130 @@ class DiwanRepository(
     }
   }
 
+  suspend fun updateDiyahCase(
+    diyahCase: DiyahCase,
+    actorName: String,
+    newTitle: String,
+    newDescription: String?,
+    newTargetAmount: Long,
+  ): Result<Unit> {
+    val path = "cases/${diyahCase.id}"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة ولا يمكن تعديل بياناتها." }
+      val trimmedTitle = newTitle.trim()
+      require(trimmedTitle.length in 2..160) { "عنوان القضية يجب أن يكون بين 2 و 160 حرفاً." }
+      require(newTargetAmount > 0L) { "المبلغ المستهدف يجب أن يكون أكبر من صفر." }
+      val cleanDesc = FieldPatchHelper.normalizeOptional(newDescription, 1000)
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+
+      val batch = db.batch()
+      val updateMap = mutableMapOf<String, Any>(
+        "title" to trimmedTitle,
+        "targetAmount" to newTargetAmount,
+        "updatedAt" to FieldValue.serverTimestamp(),
+      )
+      updateMap.putOptionalField("description", newDescription, 1000)
+      batch.update(db.collection("cases").document(diyahCase.id), updateMap)
+      appendAuditLogToBatch(
+        batch,
+        diyahCase.tribeId,
+        diyahCase.ownerUid,
+        diyahCase.staffUids,
+        uid,
+        safeActor,
+        "CASE_UPDATE",
+        "CASE",
+        diyahCase.id,
+        "تعديل بيانات الدية: $trimmedTitle (${diyahCase.referenceNumber})",
+        oldValue = "${diyahCase.title} | المستهدف: ${ClanFormatters.formatIqd(diyahCase.targetAmount)} | الوصف: ${diyahCase.description ?: "لا يوجد"}",
+        newValue = "$trimmedTitle | المستهدف: ${ClanFormatters.formatIqd(newTargetAmount)} | الوصف: ${cleanDesc ?: "لا يوجد"}",
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun cancelUncollectedCase(
+    diyahCase: DiyahCase,
+    actorName: String,
+    reason: String,
+  ): Result<Unit> {
+    val path = "cases/${diyahCase.id}"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.ownerUid == uid) { "إلغاء وحذف الدية متاح للشيخ مالك الديوان فقط." }
+      require(reason.trim().length in 2..500) { "يرجى ذكر سبب إلغاء الدية." }
+      val safeActor = actorName.trim().ifBlank { "الشيخ" }.take(120)
+
+      val caseSnap = db.collection("cases").document(diyahCase.id).get().await()
+      val freshCase = caseSnap.toObject(DiyahCase::class.java) ?: diyahCase
+
+      val livePayments = db.collection("payments")
+        .whereArrayContains("staffUids", uid)
+        .get()
+        .await()
+        .toObjects(Payment::class.java)
+        .filter { it.caseId == freshCase.id }
+
+      val liveCaseMembers = db.collection("case_members")
+        .whereArrayContains("staffUids", uid)
+        .get()
+        .await()
+        .toObjects(CaseMember::class.java)
+        .filter { it.caseId == freshCase.id }
+
+      val eligibility = DiyahCaseSafety.evaluateCancelEligibility(
+        diyahCase = freshCase,
+        caseMembers = liveCaseMembers,
+        payments = livePayments,
+        isSheikhOwner = freshCase.ownerUid == uid,
+      )
+      require(eligibility.canCancel) {
+        eligibility.blockingReason ?: "لا يمكن إلغاء هذه الدية لوجود تحصيلات مالية."
+      }
+
+      if (liveCaseMembers.isNotEmpty()) {
+        liveCaseMembers.chunked(350).forEach { chunk ->
+          val batch = db.batch()
+          chunk.forEach { cm ->
+            batch.delete(db.collection("case_members").document(cm.id))
+          }
+          batch.commit().await()
+        }
+      }
+
+      val finalBatch = db.batch()
+      finalBatch.delete(db.collection("cases").document(freshCase.id))
+      appendAuditLogToBatch(
+        batch = finalBatch,
+        tribeId = freshCase.tribeId,
+        ownerUid = freshCase.ownerUid,
+        staffUids = freshCase.staffUids,
+        actorUid = uid,
+        actorName = safeActor,
+        actionType = "CASE_CANCEL",
+        entityType = "CASE",
+        entityId = freshCase.id,
+        summary = "إلغاء الدية غير المحصّلة: ${freshCase.title} (${freshCase.referenceNumber})",
+        oldValue = "الحالة: ${freshCase.status} | المستهدف: ${ClanFormatters.formatIqd(freshCase.targetAmount)} | المشمولون: ${liveCaseMembers.size}",
+        newValue = "ملغاة (بدون تحصيلات) | السبب: ${reason.trim()}",
+      )
+      finalBatch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
   suspend fun addMembersToCase(
     diyahCase: DiyahCase,
     actorName: String,
@@ -1260,6 +1550,7 @@ class DiwanRepository(
 
       var addedShareDelta = 0L
       var addedCountDelta = 0L
+      var reactivatedPaidDelta = 0L
       val namesPreview = toAddOrReactivate.take(5).joinToString("، ") { it.member.fullName }
 
       toAddOrReactivate.chunked(350).forEachIndexed { chunkIdx, chunk ->
@@ -1276,6 +1567,7 @@ class DiwanRepository(
             }
             addedShareDelta += share
             addedCountDelta += 1L
+            reactivatedPaidDelta += existing.paidAmount.coerceAtLeast(0L)
             batch.update(
               db.collection("case_members").document(existing.id),
               mapOf(
@@ -1335,11 +1627,13 @@ class DiwanRepository(
         val caseRef = db.collection("cases").document(diyahCase.id)
         val snap = tx.get(caseRef)
         val curShares = snap.getLong("totalSharesAmount") ?: 0L
+        val curCollected = snap.getLong("totalCollectedAmount") ?: 0L
         val curCount = snap.getLong("includedCount") ?: 0L
         tx.update(
           caseRef,
           mapOf(
             "totalSharesAmount" to (curShares + addedShareDelta).coerceAtLeast(0L),
+            "totalCollectedAmount" to (curCollected + reactivatedPaidDelta).coerceAtLeast(0L),
             "includedCount" to (curCount + addedCountDelta).coerceAtLeast(0L),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
@@ -1380,6 +1674,7 @@ class DiwanRepository(
         val currentShare = cmSnap.getLong("shareAmount") ?: 0L
         val currentPaid = cmSnap.getLong("paidAmount") ?: 0L
         val curTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
+        val curTotalCollected = caseSnap.getLong("totalCollectedAmount") ?: 0L
         val curCount = caseSnap.getLong("includedCount") ?: 0L
 
         // Preserve any prior paidAmount & payments ledger intact while zeroing share for unpaid exclusions
@@ -1401,6 +1696,7 @@ class DiwanRepository(
           caseRef,
           mapOf(
             "totalSharesAmount" to (curTotalShares - currentShare).coerceAtLeast(0L),
+            "totalCollectedAmount" to (curTotalCollected - currentPaid).coerceAtLeast(0L),
             "includedCount" to (curCount - 1L).coerceAtLeast(0L),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
@@ -1465,7 +1761,7 @@ class DiwanRepository(
           "refusalReason" to reason.trim().take(500),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
-        notes?.trim()?.takeIf { it.isNotEmpty() }?.take(500)?.let { updateMap["refusalNotes"] = it }
+        updateMap.putOptionalField("refusalNotes", notes, 500)
         tx.update(cmRef, updateMap)
 
         val logRef = db.collection("audit_logs").document()
@@ -1522,6 +1818,7 @@ class DiwanRepository(
         val curShare = cmSnap.getLong("shareAmount") ?: 0L
         val curPaid = cmSnap.getLong("paidAmount") ?: 0L
         val curTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
+        val curTotalCollected = caseSnap.getLong("totalCollectedAmount") ?: 0L
         val curCount = caseSnap.getLong("includedCount") ?: 0L
 
         val newRemaining = (targetShareAmount - curPaid).coerceAtLeast(0L)
@@ -1531,9 +1828,10 @@ class DiwanRepository(
           else -> PaymentStatus.UNPAID.name
         }
 
-        val wasExcluded = curStatus == PaymentStatus.NOT_INCLUDED.name
-        val shareDelta = if (wasExcluded) targetShareAmount else (targetShareAmount - curShare)
-        val countDelta = if (wasExcluded) 1L else 0L
+        val wasOutOfCount = curStatus == PaymentStatus.NOT_INCLUDED.name || curStatus == PaymentStatus.EXEMPTED.name
+        val shareDelta = if (wasOutOfCount) targetShareAmount else (targetShareAmount - curShare)
+        val paidDelta = if (wasOutOfCount) curPaid else 0L
+        val countDelta = if (wasOutOfCount) 1L else 0L
 
         tx.update(
           cmRef,
@@ -1550,6 +1848,7 @@ class DiwanRepository(
           caseRef,
           mapOf(
             "totalSharesAmount" to (curTotalShares + shareDelta).coerceAtLeast(0L),
+            "totalCollectedAmount" to (curTotalCollected + paidDelta).coerceAtLeast(0L),
             "includedCount" to (curCount + countDelta).coerceAtLeast(0L),
             "updatedAt" to FieldValue.serverTimestamp(),
           )
@@ -1606,14 +1905,13 @@ class DiwanRepository(
         val currentShare = cmSnap.getLong("shareAmount") ?: 0L
         val currentPaid = cmSnap.getLong("paidAmount") ?: 0L
         val currentStatus = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
-        require(currentStatus != PaymentStatus.NOT_INCLUDED.name) {
-          "هذا الفرد غير مشمول بالدية حالياً. أعد شموله أولاً لتعديل حصته."
+        require(currentStatus != PaymentStatus.NOT_INCLUDED.name && currentStatus != PaymentStatus.EXEMPTED.name) {
+          "هذا الفرد مستبعد من حسبة الدية (معفى أو غير مشمول). أعد شموله أولاً لتعديل حصته."
         }
         val currentTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
 
-        val newRemaining = if (currentStatus == PaymentStatus.EXEMPTED.name) 0L else (newShareAmount - currentPaid)
+        val newRemaining = (newShareAmount - currentPaid).coerceAtLeast(0L)
         val newStatus = when {
-          currentStatus == PaymentStatus.EXEMPTED.name -> PaymentStatus.EXEMPTED.name
           newRemaining == 0L -> PaymentStatus.COMPLETED.name
           currentStatus == PaymentStatus.REFUSED.name -> PaymentStatus.REFUSED.name
           currentPaid > 0L -> PaymentStatus.PARTIAL.name
@@ -1657,6 +1955,95 @@ class DiwanRepository(
         )
       }.await()
       Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, path)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun recalculateCasePerHeadShares(
+    diyahCase: DiyahCase,
+    caseMembers: List<CaseMember>,
+    actorName: String,
+  ): Result<Int> {
+    val path = "cases/${diyahCase.id}"
+    return try {
+      val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة ولا يمكن إعادة توزيع الحصص عليها." }
+      require(diyahCase.targetAmount > 0L) { "المبلغ المستهدف يجب أن يكون أكبر من صفر." }
+      val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
+
+      val countedMembers = caseMembers
+        .filter { it.caseId == diyahCase.id && it.statusEnum.isIncludedInDiyah }
+        .sortedWith(compareBy<CaseMember> { it.memberName }.thenBy { it.memberId }.thenBy { it.id })
+      require(countedMembers.isNotEmpty()) { "لا يوجد أفراد مشمولون (عدد الرؤوس = 0) لإعادة التوزيع." }
+
+      val distribution = DiyahMath.distributeEqually(
+        targetAmount = diyahCase.targetAmount,
+        memberIds = countedMembers.map { it.id },
+      )
+      val conflicting = countedMembers.firstOrNull { cm ->
+        val newShare = distribution[cm.id] ?: 0L
+        cm.paidAmount > newShare
+      }
+      require(conflicting == null) {
+        "تعذر إعادة التوزيع التلقائي لأن الفرد (${conflicting?.memberName}) دفع مسبقاً (${ClanFormatters.formatIqd(conflicting?.paidAmount ?: 0L)}) وهو أكثر من حصة الفرد الجديدة."
+      }
+
+      countedMembers.chunked(350).forEach { chunk ->
+        val batch = db.batch()
+        chunk.forEach { cm ->
+          val newShare = distribution[cm.id] ?: 0L
+          val newRemaining = (newShare - cm.paidAmount).coerceAtLeast(0L)
+          val newStatus = when {
+            newRemaining == 0L -> PaymentStatus.COMPLETED.name
+            cm.statusEnum == PaymentStatus.REFUSED -> PaymentStatus.REFUSED.name
+            cm.paidAmount > 0L -> PaymentStatus.PARTIAL.name
+            else -> PaymentStatus.UNPAID.name
+          }
+          batch.update(
+            db.collection("case_members").document(cm.id),
+            mapOf(
+              "shareAmount" to newShare,
+              "remainingAmount" to newRemaining,
+              "paymentStatus" to newStatus,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          )
+        }
+        batch.commit().await()
+      }
+
+      val totalDistributed = distribution.values.sum()
+      val totalCollected = countedMembers.sumOf { it.paidAmount.coerceAtLeast(0L) }
+      val caseBatch = db.batch()
+      caseBatch.update(
+        db.collection("cases").document(diyahCase.id),
+        mapOf(
+          "totalSharesAmount" to totalDistributed,
+          "totalCollectedAmount" to totalCollected,
+          "includedCount" to countedMembers.size.toLong(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      )
+      appendAuditLogToBatch(
+        batch = caseBatch,
+        tribeId = diyahCase.tribeId,
+        ownerUid = diyahCase.ownerUid,
+        staffUids = diyahCase.staffUids,
+        actorUid = uid,
+        actorName = safeActor,
+        actionType = "CASE_SHARE_REDISTRIBUTE",
+        entityType = "CASE",
+        entityId = diyahCase.id,
+        summary = "إعادة توزيع دية (${diyahCase.title}) على رأس الفرد (${countedMembers.size} رأس مشمول)",
+        oldValue = "الحصص السابقة: ${ClanFormatters.formatIqd(diyahCase.totalSharesAmount)}",
+        newValue = "الحصص الجديدة: ${ClanFormatters.formatIqd(totalDistributed)} | حصة الفرد: ${ClanFormatters.formatIqd(diyahCase.targetAmount / countedMembers.size)}",
+      )
+      caseBatch.commit().await()
+      Result.success(countedMembers.size)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -1896,28 +2283,66 @@ class DiwanRepository(
     val path = "case_members/${caseMember.id}"
     return try {
       val uid = requireUserId()
+      require(diyahCase.status != CaseStatus.CLOSED.name) { "القضية مغلقة ولا يمكن تعديل الإعفاء فيها." }
       require(reason.trim().length in 2..500) { "يرجى توثيق سبب الإعفاء الإداري." }
       val safeActor = actorName.trim().ifBlank { "الإدارة" }.take(120)
       val safeApprover = approvedBy?.trim()?.takeIf { it.isNotEmpty() }?.take(120) ?: safeActor
-      val batch = db.batch()
-      batch.update(
-        db.collection("case_members").document(caseMember.id),
-        mapOf(
-          "remainingAmount" to 0L,
-          "paymentStatus" to PaymentStatus.EXEMPTED.name,
-          "exemptionReason" to reason.trim().take(500),
-          "exemptionApprovedBy" to safeApprover,
-          "updatedAt" to FieldValue.serverTimestamp(),
+
+      db.runTransaction { tx ->
+        val cmRef = db.collection("case_members").document(caseMember.id)
+        val caseRef = db.collection("cases").document(diyahCase.id)
+        val cmSnap = tx.get(cmRef)
+        val caseSnap = tx.get(caseRef)
+
+        val currentStatus = cmSnap.getString("paymentStatus") ?: PaymentStatus.UNPAID.name
+        require(currentStatus != PaymentStatus.EXEMPTED.name) { "هذا الفرد معفى مسبقاً." }
+        require(currentStatus != PaymentStatus.NOT_INCLUDED.name) { "هذا الفرد غير مشمول بالدية مسبقاً." }
+
+        val currentShare = cmSnap.getLong("shareAmount") ?: 0L
+        val currentPaid = cmSnap.getLong("paidAmount") ?: 0L
+        val curTotalShares = caseSnap.getLong("totalSharesAmount") ?: 0L
+        val curTotalCollected = caseSnap.getLong("totalCollectedAmount") ?: 0L
+        val curCount = caseSnap.getLong("includedCount") ?: 0L
+
+        tx.update(
+          cmRef,
+          mapOf(
+            "remainingAmount" to 0L,
+            "paymentStatus" to PaymentStatus.EXEMPTED.name,
+            "exemptionReason" to reason.trim().take(500),
+            "exemptionApprovedBy" to safeApprover,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
         )
-      )
-      appendAuditLogToBatch(
-        batch, diyahCase.tribeId, diyahCase.ownerUid, diyahCase.staffUids, uid, safeActor,
-        "MEMBER_EXEMPT", "CASE_MEMBER", caseMember.id,
-        "إعفاء ${caseMember.memberName} من المتبقي في ${diyahCase.title}",
-        oldValue = caseMember.paymentStatus,
-        newValue = "EXEMPTED: ${reason.trim()} (اعتماد: $safeApprover)"
-      )
-      batch.commit().await()
+        tx.update(
+          caseRef,
+          mapOf(
+            "totalSharesAmount" to (curTotalShares - currentShare).coerceAtLeast(0L),
+            "totalCollectedAmount" to (curTotalCollected - currentPaid).coerceAtLeast(0L),
+            "includedCount" to (curCount - 1L).coerceAtLeast(0L),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        )
+
+        val logRef = db.collection("audit_logs").document()
+        tx.set(
+          logRef,
+          mapOf(
+            "tribeId" to diyahCase.tribeId,
+            "ownerUid" to diyahCase.ownerUid,
+            "staffUids" to diyahCase.staffUids,
+            "actorUid" to uid,
+            "actorName" to safeActor,
+            "actionType" to "MEMBER_EXEMPT",
+            "entityType" to "CASE_MEMBER",
+            "entityId" to caseMember.id,
+            "summary" to "إعفاء ${caseMember.memberName} من ${diyahCase.title}",
+            "oldValue" to "$currentStatus | الحصة: ${ClanFormatters.formatIqd(currentShare)}",
+            "newValue" to "EXEMPTED: ${reason.trim()} (اعتماد: $safeApprover)",
+            "createdAt" to FieldValue.serverTimestamp(),
+          )
+        )
+      }.await()
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -1954,9 +2379,9 @@ class DiwanRepository(
       appendAuditLogToBatch(
         batch, settings.tribeId, settings.ownerUid, settings.staffUids, uid, actorName,
         "SETTINGS_UPDATE", "SETTINGS", settings.id,
-        "تحديث إعدادات الديوان (سن البلوغ الإداري: $adultAgeThreshold)",
-        oldValue = settings.adultAgeThreshold.toString(),
-        newValue = adultAgeThreshold.toString()
+        "تحديث إعدادات الديوان (سن البلوغ: $adultAgeThreshold، الاحتفاظ: $retentionPolicyDays يوماً)",
+        oldValue = "البلوغ: ${settings.adultAgeThreshold} | الاحتفاظ: ${settings.retentionPolicyDays}",
+        newValue = "البلوغ: $adultAgeThreshold | الاحتفاظ: $retentionPolicyDays"
       )
       batch.commit().await()
       Result.success(Unit)
