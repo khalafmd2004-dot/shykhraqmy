@@ -14,6 +14,10 @@ object ClanFormatters {
   private val dateTimeFormat = SimpleDateFormat("yyyy/MM/dd - HH:mm", Locale.US)
 
   const val MIN_VALID_BIRTH_DATE_MILLIS = -2_524_521_600_000L // 1890-01-01T00:00:00Z
+  const val DEFAULT_ADULT_AGE_THRESHOLD = 17
+
+  fun effectiveAdultAgeThreshold(configuredThreshold: Long = DEFAULT_ADULT_AGE_THRESHOLD.toLong()): Int =
+    configuredThreshold.toInt().coerceIn(10, DEFAULT_ADULT_AGE_THRESHOLD)
 
   fun formatNumber(value: Long): String = numberFormat.format(value)
 
@@ -58,7 +62,7 @@ object ClanFormatters {
 
   fun isAdult(
     birthDateMillis: Long,
-    adultThreshold: Int,
+    adultThreshold: Int = DEFAULT_ADULT_AGE_THRESHOLD,
     referenceMillis: Long = System.currentTimeMillis(),
   ): Boolean {
     if (!hasKnownBirthDate(birthDateMillis, referenceMillis)) return false
@@ -67,7 +71,7 @@ object ClanFormatters {
 
   fun formatAgeLabel(
     birthDateMillis: Long,
-    adultThreshold: Int,
+    adultThreshold: Int = DEFAULT_ADULT_AGE_THRESHOLD,
     referenceMillis: Long = System.currentTimeMillis(),
   ): String {
     if (!hasKnownBirthDate(birthDateMillis, referenceMillis)) return "غير محدد"

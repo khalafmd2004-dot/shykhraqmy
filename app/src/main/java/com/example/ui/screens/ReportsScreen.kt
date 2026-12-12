@@ -2,6 +2,12 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,11 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -30,27 +34,21 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.TableChart
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,12 +66,21 @@ import androidx.compose.ui.unit.dp
 import com.example.model.MemberStatus
 import com.example.model.PaymentStatus
 import com.example.model.PaymentType
+import com.example.ui.components.AlSheikhMotion
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.DiwanTonalWell
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassInputField
+import com.example.ui.components.GlassToolbar
 import com.example.ui.components.KeyValueRow
+import com.example.ui.components.LiquidGlassAmbientBackground
 import com.example.ui.components.MinimalDiyahSummaryChart
 import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.StatTile
+import com.example.ui.components.staggeredEntrance
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.StatusPaidBg
 import com.example.ui.theme.StatusPaidText
 import com.example.ui.theme.StatusPartialBg
@@ -111,7 +119,8 @@ fun ReportsScreen(
   var pickingFromDate by remember { mutableStateOf<Boolean?>(null) }
   var pageLimit by remember { mutableIntStateOf(30) }
 
-  val adultThreshold = data.settings.adultAgeThreshold.toInt().coerceIn(10, 30)
+  val glass = LocalLiquidGlassPalette.current
+  val adultThreshold = ClanFormatters.effectiveAdultAgeThreshold(data.settings.adultAgeThreshold)
 
   val filteredMembers = remember(
     data.members,
@@ -218,10 +227,10 @@ fun ReportsScreen(
         val minorsCount = (filteredMembers.size - adultsCount - unknownCount).coerceAtLeast(0)
         ExportUtils.generatePdfReportBytes(
           title = "كشف أفراد العشيرة",
-          subtitle = "العدد الكلي: ${filteredMembers.size} | البالغون: $adultsCount | غير البالغين: $minorsCount | غير محدد التاريخ: $unknownCount",
+          subtitle = "العدد الكلي: ${filteredMembers.size} | البالغون (+$adultThreshold): $adultsCount | دون البلوغ: $minorsCount | غير محدد التاريخ: $unknownCount",
           summaryLines = listOf(
-            "سن البلوغ المعتمد: $adultThreshold سنة",
-            "تصنيف التقرير: ${when (memberCategoryFilter) { "ADULT" -> "البالغون فقط"; "MINOR" -> "غير البالغين فقط"; "UNKNOWN" -> "غير محدد التاريخ"; else -> "الجميع" }}",
+            "سن البلوغ والشمول المعتمد: $adultThreshold سنة فأكثر",
+            "تصنيف التقرير: ${when (memberCategoryFilter) { "ADULT" -> "البالغون فقط (+$adultThreshold)"; "MINOR" -> "دون البلوغ (<$adultThreshold)"; "UNKNOWN" -> "غير محدد التاريخ"; else -> "الجميع" }}",
           ),
           headers = listOf("العضوية", "الاسم الكامل", "الفخذ والعائلة", "العمر", "الهاتف"),
           rows = filteredMembers.map { m ->
@@ -301,9 +310,7 @@ fun ReportsScreen(
       val totalTargetAmount = remember(data.cases) { data.cases.sumOf { it.targetAmount } }
 
       LazyColumn(
-        modifier = contentModifier
-          .fillMaxSize()
-          .background(MaterialTheme.colorScheme.background),
+        modifier = contentModifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
@@ -313,7 +320,7 @@ fun ReportsScreen(
               title = "إجمالي المحصل",
               value = ClanFormatters.formatIqd(data.metrics.totalCollectedAmount),
               icon = Icons.Outlined.AccountBalanceWallet,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).staggeredEntrance(0),
               accentBg = StatusPaidBg,
               accentTint = StatusPaidText,
             )
@@ -321,7 +328,7 @@ fun ReportsScreen(
               title = "إجمالي المتبقي",
               value = ClanFormatters.formatIqd(data.metrics.totalRemainingAmount),
               icon = Icons.Outlined.Assessment,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).staggeredEntrance(1),
               accentBg = StatusPartialBg,
               accentTint = StatusPartialText,
             )
@@ -330,7 +337,7 @@ fun ReportsScreen(
 
         if (data.cases.isNotEmpty()) {
           item {
-            DiwanCard(contentPadding = 16.dp) {
+            DiwanCard(contentPadding = 16.dp, modifier = Modifier.staggeredEntrance(2)) {
               MinimalDiyahSummaryChart(
                 targetAmount = totalTargetAmount,
                 collectedAmount = data.metrics.totalCollectedAmount,
@@ -353,7 +360,7 @@ fun ReportsScreen(
                 colors = SegmentedButtonDefaults.colors(
                   activeContainerColor = MaterialTheme.colorScheme.primary,
                   activeContentColor = MaterialTheme.colorScheme.onPrimary,
-                  inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                  inactiveContainerColor = glass.glassElevated,
                   inactiveContentColor = MaterialTheme.colorScheme.onSurface,
                 ),
                 modifier = Modifier.testTag("report_tab_${tab.name}"),
@@ -365,7 +372,7 @@ fun ReportsScreen(
         }
 
         item {
-          DiwanCard(contentPadding = 14.dp) {
+          DiwanTonalWell(contentPadding = 14.dp) {
             Text("تصفية حسب الفخذ والعائلة", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Row(
@@ -427,7 +434,7 @@ fun ReportsScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            OutlinedButton(
+            GlassButton(
               onClick = {
                 if (!hasExportData) {
                   onShowMessage("لا توجد بيانات مطابقة للتصدير في العرض الحالي.")
@@ -435,7 +442,7 @@ fun ReportsScreen(
                   csvSaver.launch("diwan_report_${activeTab.name.lowercase()}.csv")
                 }
               },
-              shape = RoundedCornerShape(10.dp),
+              tone = GlassButtonTone.TONAL,
               modifier = Modifier
                 .weight(1f)
                 .testTag("report_export_csv"),
@@ -444,7 +451,7 @@ fun ReportsScreen(
               Spacer(Modifier.width(4.dp))
               Text("Excel / CSV")
             }
-            Button(
+            GlassButton(
               onClick = {
                 if (!hasExportData) {
                   onShowMessage("لا توجد بيانات مطابقة للتصدير في العرض الحالي.")
@@ -462,7 +469,6 @@ fun ReportsScreen(
                   }
                 }
               },
-              shape = RoundedCornerShape(10.dp),
               modifier = Modifier
                 .weight(1f)
                 .testTag("report_export_pdf"),
@@ -471,7 +477,7 @@ fun ReportsScreen(
               Spacer(Modifier.width(4.dp))
               Text("PDF")
             }
-            OutlinedButton(
+            GlassButton(
               onClick = {
                 if (!hasExportData) {
                   onShowMessage("لا توجد بيانات مطابقة للطباعة في العرض الحالي.")
@@ -484,7 +490,7 @@ fun ReportsScreen(
                   }
                 }
               },
-              shape = RoundedCornerShape(10.dp),
+              tone = GlassButtonTone.OUTLINED,
               modifier = Modifier.testTag("report_print"),
             ) {
               Icon(Icons.Outlined.Print, contentDescription = "طباعة", modifier = Modifier.size(18.dp))
@@ -514,7 +520,7 @@ fun ReportsScreen(
                 MinimalFilterChip(
                   selected = memberCategoryFilter == "MINOR",
                   onClick = { memberCategoryFilter = "MINOR" },
-                  label = "غير البالغين",
+                  label = "دون البلوغ (<$adultThreshold)",
                 )
                 MinimalFilterChip(
                   selected = memberCategoryFilter == "UNKNOWN",
@@ -533,12 +539,12 @@ fun ReportsScreen(
                 )
               }
             } else {
-              items(visibleMembers, key = { "rep_m_${it.id}" }) { m ->
+              itemsIndexed(visibleMembers, key = { _, m -> "rep_m_${m.id}" }) { idx, m ->
                 val ageLabel = ClanFormatters.formatAgeLabel(m.birthDateMillis, adultThreshold)
                 val totalPaid = memberContributions[m.id] ?: 0L
                 val br = data.branchesById[m.branchId]?.name ?: "-"
                 val fam = data.familiesById[m.familyId]?.name ?: "-"
-                DiwanCard(contentPadding = 14.dp) {
+                DiwanCard(contentPadding = 14.dp, modifier = Modifier.staggeredEntrance(idx)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -555,7 +561,7 @@ fun ReportsScreen(
                         style = MaterialTheme.typography.bodySmall,
                       )
                     }
-                    Column {
+                    Column(horizontalAlignment = Alignment.End) {
                       Text("مجموع مساهماته", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                       Text(
                         ClanFormatters.formatIqd(totalPaid),
@@ -569,9 +575,9 @@ fun ReportsScreen(
               }
               if (filteredMembers.size > visibleMembers.size) {
                 item {
-                  OutlinedButton(
+                  GlassButton(
                     onClick = { pageLimit += 30 },
-                    shape = RoundedCornerShape(10.dp),
+                    tone = GlassButtonTone.TONAL,
                     modifier = Modifier.fillMaxWidth(),
                   ) {
                     Text("عرض المزيد (${filteredMembers.size - visibleMembers.size} متبقي)")
@@ -588,19 +594,18 @@ fun ReportsScreen(
                   expanded = caseDropdownExpanded,
                   onExpandedChange = { caseDropdownExpanded = !caseDropdownExpanded },
                 ) {
-                  OutlinedTextField(
+                  GlassInputField(
                     value = activeCase?.let { "${it.title} (${it.referenceNumber})" } ?: "اختر القضية",
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("قضية الدية") },
+                    label = "قضية الدية",
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = caseDropdownExpanded) },
-                    modifier = Modifier
-                      .fillMaxWidth()
-                      .menuAnchor(),
+                    modifier = Modifier.menuAnchor(),
                   )
                   ExposedDropdownMenu(
                     expanded = caseDropdownExpanded,
                     onDismissRequest = { caseDropdownExpanded = false },
+                    modifier = Modifier.background(glass.glassElevated),
                   ) {
                     data.cases.forEach { c ->
                       DropdownMenuItem(
@@ -656,33 +661,35 @@ fun ReportsScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                   )
-                  Spacer(Modifier.height(8.dp))
-                  KeyValueRow("المبلغ الإجمالي", ClanFormatters.formatIqd(activeCase.targetAmount))
-                  KeyValueRow("عدد الرؤوس المشمولة", "${allActiveSummary.includedCount} رأس")
-                  KeyValueRow("حصة الفرد", allActiveSummary.formattedPerHeadShare())
-                  KeyValueRow("الموزع في الحصص", ClanFormatters.formatIqd(allActiveSummary.totalSharesAmount))
-                  KeyValueRow("إجمالي المحصل", ClanFormatters.formatIqd(allActiveSummary.totalCollectedAmount), valueColor = StatusPaidText)
-                  KeyValueRow("المتبقي الفعلي", ClanFormatters.formatIqd(allActiveSummary.totalRemainingAmount), valueColor = StatusPartialText)
-                  KeyValueRow("الممتنعون", "${allActiveSummary.refusedCount} فرد (${ClanFormatters.formatIqd(allActiveSummary.refusedRemainingAmount)})")
-                  KeyValueRow("المعفيون", "${allActiveSummary.exemptedCount} فرد (${ClanFormatters.formatIqd(allActiveSummary.totalExemptedAmount)})")
-                  val savedExcludedTotal = allActiveSummary.excludedPaidAmount + allActiveSummary.exemptedPaidAmount
-                  KeyValueRow(
-                    label = "غير الداخلين في الدية",
-                    value = "${allActiveSummary.notIncludedCount} فرد",
-                    showDivider = savedExcludedTotal > 0L,
-                  )
-                  if (savedExcludedTotal > 0L) {
+                  Spacer(Modifier.height(10.dp))
+                  DiwanTonalWell(contentPadding = 12.dp) {
+                    KeyValueRow("المبلغ الإجمالي", ClanFormatters.formatIqd(activeCase.targetAmount))
+                    KeyValueRow("عدد الرؤوس المشمولة", "${allActiveSummary.includedCount} رأس")
+                    KeyValueRow("حصة الفرد", allActiveSummary.formattedPerHeadShare())
+                    KeyValueRow("الموزع في الحصص", ClanFormatters.formatIqd(allActiveSummary.totalSharesAmount))
+                    KeyValueRow("إجمالي المحصل", ClanFormatters.formatIqd(allActiveSummary.totalCollectedAmount), valueColor = StatusPaidText)
+                    KeyValueRow("المتبقي الفعلي", ClanFormatters.formatIqd(allActiveSummary.totalRemainingAmount), valueColor = StatusPartialText)
+                    KeyValueRow("الممتنعون", "${allActiveSummary.refusedCount} فرد (${ClanFormatters.formatIqd(allActiveSummary.refusedRemainingAmount)})")
+                    KeyValueRow("المعفيون", "${allActiveSummary.exemptedCount} فرد (${ClanFormatters.formatIqd(allActiveSummary.totalExemptedAmount)})")
+                    val savedExcludedTotal = allActiveSummary.excludedPaidAmount + allActiveSummary.exemptedPaidAmount
                     KeyValueRow(
-                      label = "مدفوعات سابقة محفوظة (غير مشمولين/معفيين)",
-                      value = ClanFormatters.formatIqd(savedExcludedTotal),
-                      valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                      showDivider = false,
+                      label = "غير الداخلين في الدية",
+                      value = "${allActiveSummary.notIncludedCount} فرد",
+                      showDivider = savedExcludedTotal > 0L,
                     )
+                    if (savedExcludedTotal > 0L) {
+                      KeyValueRow(
+                        label = "مدفوعات سابقة محفوظة (غير مشمولين/معفيين)",
+                        value = ClanFormatters.formatIqd(savedExcludedTotal),
+                        valueColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        showDivider = false,
+                      )
+                    }
                   }
                 }
               }
-              items(visibleCaseMembers, key = { "rep_cm_${it.id}" }) { cm ->
-                DiwanCard(contentPadding = 14.dp) {
+              itemsIndexed(visibleCaseMembers, key = { _, cm -> "rep_cm_${cm.id}" }) { idx, cm ->
+                DiwanCard(contentPadding = 14.dp, modifier = Modifier.staggeredEntrance(idx)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -690,6 +697,7 @@ fun ReportsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                       Text(cm.memberName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                       Text("${cm.branchName} • ${cm.familyName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                      Spacer(Modifier.height(4.dp))
                       Text(
                         "الحصة: ${ClanFormatters.formatIqd(cm.effectiveShareForTotals)} | المدفوع: ${ClanFormatters.formatIqd(cm.paidAmount)} | المتبقي: ${ClanFormatters.formatIqd(cm.effectiveRemainingForTotals)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -701,9 +709,9 @@ fun ReportsScreen(
               }
               if (filteredCaseMembers.size > visibleCaseMembers.size) {
                 item {
-                  OutlinedButton(
+                  GlassButton(
                     onClick = { pageLimit += 30 },
-                    shape = RoundedCornerShape(10.dp),
+                    tone = GlassButtonTone.TONAL,
                     modifier = Modifier.fillMaxWidth(),
                   ) {
                     Text("عرض المزيد (${filteredCaseMembers.size - visibleCaseMembers.size} متبقي)")
@@ -739,11 +747,11 @@ fun ReportsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  OutlinedTextField(
+                  GlassInputField(
                     value = fromDateInput,
                     onValueChange = { fromDateInput = it },
-                    label = { Text("من تاريخ") },
-                    placeholder = { Text("2025-01-01") },
+                    label = "من تاريخ",
+                    placeholder = "2025-01-01",
                     isError = fromInvalid || reversedRange,
                     trailingIcon = {
                       IconButton(onClick = { pickingFromDate = true }) {
@@ -753,11 +761,11 @@ fun ReportsScreen(
                     modifier = Modifier.weight(1f).testTag("report_from_date_input"),
                     singleLine = true,
                   )
-                  OutlinedTextField(
+                  GlassInputField(
                     value = toDateInput,
                     onValueChange = { toDateInput = it },
-                    label = { Text("إلى تاريخ") },
-                    placeholder = { Text("2026-12-31") },
+                    label = "إلى تاريخ",
+                    placeholder = "2026-12-31",
                     isError = toInvalid || reversedRange,
                     trailingIcon = {
                       IconButton(onClick = { pickingFromDate = false }) {
@@ -768,22 +776,24 @@ fun ReportsScreen(
                     singleLine = true,
                   )
                 }
-                if (fromInvalid || toInvalid) {
-                  Spacer(Modifier.height(4.dp))
-                  Text(
-                    text = "صيغة التاريخ غير صحيحة. استخدم YYYY-MM-DD (مثال: 2026-01-15).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StatusUnpaidText,
-                    modifier = Modifier.testTag("report_date_error"),
-                  )
-                } else if (reversedRange) {
-                  Spacer(Modifier.height(4.dp))
-                  Text(
-                    text = "تنبيه: تاريخ البداية أحدث من تاريخ النهاية.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = StatusUnpaidText,
-                    modifier = Modifier.testTag("report_date_error"),
-                  )
+                AnimatedVisibility(
+                  visible = fromInvalid || toInvalid || reversedRange,
+                  enter = expandVertically(tween(AlSheikhMotion.FAST_MS)) + fadeIn(tween(AlSheikhMotion.FAST_MS)),
+                  exit = shrinkVertically(tween(AlSheikhMotion.FAST_MS)) + fadeOut(tween(120)),
+                ) {
+                  Column {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                      text = if (fromInvalid || toInvalid) {
+                        "صيغة التاريخ غير صحيحة. استخدم YYYY-MM-DD (مثال: 2026-01-15)."
+                      } else {
+                        "تنبيه: تاريخ البداية أحدث من تاريخ النهاية."
+                      },
+                      style = MaterialTheme.typography.bodySmall,
+                      color = StatusUnpaidText,
+                      modifier = Modifier.testTag("report_date_error"),
+                    )
+                  }
                 }
               }
             }
@@ -797,8 +807,8 @@ fun ReportsScreen(
                 )
               }
             } else {
-              items(visiblePayments, key = { "rep_pay_${it.id}" }) { p ->
-                DiwanCard(contentPadding = 14.dp) {
+              itemsIndexed(visiblePayments, key = { _, p -> "rep_pay_${p.id}" }) { idx, p ->
+                DiwanCard(contentPadding = 14.dp, modifier = Modifier.staggeredEntrance(idx)) {
                   Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -819,9 +829,9 @@ fun ReportsScreen(
               }
               if (filteredPayments.size > visiblePayments.size) {
                 item {
-                  OutlinedButton(
+                  GlassButton(
                     onClick = { pageLimit += 30 },
-                    shape = RoundedCornerShape(10.dp),
+                    tone = GlassButtonTone.TONAL,
                     modifier = Modifier.fillMaxWidth(),
                   ) {
                     Text("عرض المزيد (${filteredPayments.size - visiblePayments.size} متبقي)")
@@ -862,29 +872,20 @@ fun ReportsScreen(
   }
 
   if (showTopBar) {
-    Scaffold(
-      containerColor = MaterialTheme.colorScheme.background,
-      contentWindowInsets = WindowInsets(0, 0, 0, 0),
-      topBar = {
-        Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-          TopAppBar(
-            title = { Text("مركز التقارير والكشوفات", fontWeight = FontWeight.Bold) },
-            navigationIcon = {
-              IconButton(onClick = onBack, modifier = Modifier.testTag("reports_back")) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-              }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-              containerColor = MaterialTheme.colorScheme.surface,
-              titleContentColor = MaterialTheme.colorScheme.onSurface,
-              navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+    LiquidGlassAmbientBackground {
+      Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+          GlassToolbar(
+            title = "مركز التقارير والكشوفات",
+            onBack = onBack,
+            backTestTag = "reports_back",
           )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-      },
-    ) { innerPadding ->
-      bodyContent(Modifier.padding(innerPadding))
+        },
+      ) { innerPadding ->
+        bodyContent(Modifier.padding(innerPadding))
+      }
     }
   } else {
     bodyContent(Modifier)

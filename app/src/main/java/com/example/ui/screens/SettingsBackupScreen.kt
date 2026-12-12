@@ -2,8 +2,9 @@ package com.example.ui.screens
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,7 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -29,19 +29,11 @@ import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -60,13 +53,19 @@ import com.example.data.BackupPreview
 import com.example.model.AppRelease
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.DiwanTonalWell
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassInputField
+import com.example.ui.components.GlassToolbar
 import com.example.ui.components.KeyValueRow
-import com.example.ui.theme.StatusUnpaidText
+import com.example.ui.components.LiquidGlassAmbientBackground
+import com.example.ui.components.staggeredEntrance
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.util.ExportUtils
 import com.example.viewmodel.DiwanViewModel
 import com.example.viewmodel.DiwanWorkspaceData
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsBackupScreen(
   data: DiwanWorkspaceData,
@@ -82,7 +81,9 @@ fun SettingsBackupScreen(
   val isSheikh = data.profile?.isSheikhRole == true
 
   var ageThresholdText by remember(data.settings.adultAgeThreshold) {
-    mutableStateOf(data.settings.adultAgeThreshold.toString())
+    mutableStateOf(
+      com.example.util.ClanFormatters.effectiveAdultAgeThreshold(data.settings.adultAgeThreshold).toString()
+    )
   }
   var retentionDaysText by remember(data.settings.retentionPolicyDays) {
     mutableStateOf(data.settings.retentionPolicyDays.toString())
@@ -149,261 +150,231 @@ fun SettingsBackupScreen(
     }
   }
 
-  Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    topBar = {
-      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-        TopAppBar(
-          title = { Text("الإعدادات والنسخ الاحتياطي", fontWeight = FontWeight.Bold) },
-          navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("settings_back")) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-            }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-          ),
+  LiquidGlassAmbientBackground {
+    Scaffold(
+      containerColor = Color.Transparent,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      topBar = {
+        GlassToolbar(
+          title = "الإعدادات والنسخ الاحتياطي",
+          onBack = onBack,
+          backTestTag = "settings_back",
         )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      }
-    },
-  ) { innerPadding ->
-    LazyColumn(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
-        .padding(innerPadding),
-      contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      if (isSheikh && data.tribe != null) {
-        item {
-          DiwanCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Outlined.AccountBalance, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-              Spacer(Modifier.width(8.dp))
-              Text("هوية العشيرة والديوان", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+      },
+    ) { innerPadding ->
+      LazyColumn(
+        modifier = Modifier
+          .fillMaxSize()
+          .padding(innerPadding),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+      ) {
+        if (isSheikh && data.tribe != null) {
+          item {
+            DiwanCard(modifier = Modifier.staggeredEntrance(0)) {
+              SettingsCardTitle(icon = Icons.Outlined.AccountBalance, title = "هوية العشيرة والديوان")
+              Spacer(Modifier.height(12.dp))
+              GlassInputField(
+                value = tribeNameText,
+                onValueChange = { tribeNameText = it },
+                label = "اسم العشيرة أو الديوان *",
+                singleLine = true,
+                modifier = Modifier.testTag("settings_tribe_name"),
+              )
+              Spacer(Modifier.height(10.dp))
+              GlassInputField(
+                value = tribeDescriptionText,
+                onValueChange = { tribeDescriptionText = it },
+                label = "وصف تعريفي (اختياري)",
+                singleLine = false,
+                minLines = 2,
+                modifier = Modifier.testTag("settings_tribe_description"),
+              )
+              Spacer(Modifier.height(12.dp))
+              GlassButton(
+                onClick = {
+                  viewModel.updateTribeProfile(
+                    data = data,
+                    newName = tribeNameText,
+                    newDescription = tribeDescriptionText.trim().ifBlank { null },
+                  )
+                },
+                enabled = !isBusy && tribeNameText.trim().length >= 2,
+                modifier = Modifier.fillMaxWidth().testTag("settings_save_tribe_button"),
+              ) {
+                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("حفظ اسم ووصف العشيرة")
+              }
             }
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-              value = tribeNameText,
-              onValueChange = { tribeNameText = it },
-              label = { Text("اسم العشيرة أو الديوان *") },
+          }
+        }
+
+        item {
+          DiwanCard(modifier = Modifier.staggeredEntrance(1)) {
+            SettingsCardTitle(icon = Icons.Outlined.Security, title = "إعدادات التصنيف العمري والخصوصية")
+            Spacer(Modifier.height(12.dp))
+            GlassInputField(
+              value = ageThresholdText,
+              onValueChange = { if (it.length <= 2) ageThresholdText = it.filter(Char::isDigit) },
+              label = "سن البلوغ المعتمد (الافتراضي 17 سنة)",
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+              enabled = isSheikh,
               singleLine = true,
-              modifier = Modifier.fillMaxWidth().testTag("settings_tribe_name"),
+              modifier = Modifier.testTag("settings_age_threshold"),
             )
-            Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-              value = tribeDescriptionText,
-              onValueChange = { tribeDescriptionText = it },
-              label = { Text("وصف تعريفي (اختياري)") },
-              minLines = 2,
-              modifier = Modifier.fillMaxWidth().testTag("settings_tribe_description"),
-            )
-            Spacer(Modifier.height(12.dp))
-            Button(
-              onClick = {
-                viewModel.updateTribeProfile(
-                  data = data,
-                  newName = tribeNameText,
-                  newDescription = tribeDescriptionText.trim().ifBlank { null },
-                )
-              },
-              enabled = !isBusy && tribeNameText.trim().length >= 2,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().testTag("settings_save_tribe_button"),
-            ) {
-              Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text("حفظ اسم ووصف العشيرة")
-            }
-          }
-        }
-      }
-
-      item {
-        DiwanCard {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text("إعدادات التصنيف العمري والخصوصية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          }
-          Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
-            value = ageThresholdText,
-            onValueChange = { if (it.length <= 2) ageThresholdText = it.filter(Char::isDigit) },
-            label = { Text("سن البلوغ المعتمد (بين 10 و 30 سنة)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            enabled = isSheikh,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("settings_age_threshold"),
-          )
-          Spacer(Modifier.height(6.dp))
-          Text(
-            "ملاحظة: يُستخدم سن البلوغ للتصنيف الإحصائي والفرز فقط، ولا يفرض التزاماً مالياً تلقائياً في الديات.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
-            value = retentionDaysText,
-            onValueChange = { if (it.length <= 5) retentionDaysText = it.filter(Char::isDigit) },
-            label = { Text("مدة الاحتفاظ بالبيانات (بالأيام)") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            enabled = isSheikh,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
-            value = privacyText,
-            onValueChange = { privacyText = it },
-            label = { Text("سياسة الخصوصية وحماية البيانات") },
-            enabled = isSheikh,
-            minLines = 3,
-            modifier = Modifier.fillMaxWidth(),
-          )
-          if (isSheikh) {
-            Spacer(Modifier.height(12.dp))
-            Button(
-              onClick = {
-                val threshold = ageThresholdText.toLongOrNull()?.coerceIn(10L, 30L) ?: 18L
-                val retention = retentionDaysText.toLongOrNull()?.coerceIn(30L, 3650L) ?: 1825L
-                viewModel.updateSettings(data, threshold, privacyText.trim(), retention)
-              },
-              enabled = !isBusy,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().testTag("settings_save_button"),
-            ) {
-              Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text("حفظ الإعدادات")
-            }
-          }
-        }
-      }
-
-      item {
-        DiwanCard {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text("النسخ الاحتياطي اليدوي والاستعادة", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          }
-          Spacer(Modifier.height(6.dp))
-          Text(
-            "يمكنك تصدير نسخة احتياطية كاملة بصيغة JSON تشمل الأفخاذ والعوائل والأفراد والديات والمدفوعات وحفظها محلياً أو سحابياً مجاناً.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-          Spacer(Modifier.height(12.dp))
-          Button(
-            onClick = { backupCreator.launch("alsheikh_backup_${System.currentTimeMillis()}.json") },
-            enabled = !isBusy,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().testTag("export_backup_button"),
-          ) {
-            Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("تصدير نسخة احتياطية كاملة (JSON)")
-          }
-          if (isSheikh) {
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-              onClick = { backupPicker.launch(arrayOf("application/json", "text/plain")) },
-              enabled = !isBusy,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().testTag("restore_backup_button"),
-            ) {
-              Icon(Icons.Outlined.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text("استعادة من ملف نسخة احتياطية")
+            DiwanTonalWell(contentPadding = 10.dp) {
+              Text(
+                "ملاحظة: كل فرد يبلغ 17 سنة فأكثر يُصنّف بالغاً ويُشمل تلقائياً عند تحديد الجميع، بينما من هو بعمر 16 سنة فأقل أو غير محدد الميلاد يُترك شموله يدوياً عند الحاجة.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
-          }
-        }
-      }
-
-      item {
-        val currentCode = BuildConfig.VERSION_CODE.toLong()
-        val hasNewer = latestRemoteRelease != null && latestRemoteRelease.isNewerThan(currentCode)
-        DiwanCard {
-          Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text("إصدار التطبيق والتحديثات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-          }
-          Spacer(Modifier.height(8.dp))
-          KeyValueRow(
-            label = "الإصدار الحالي",
-            value = "v${BuildConfig.VERSION_NAME} (رقم ${BuildConfig.VERSION_CODE})",
-          )
-          KeyValueRow(
-            label = "حالة التحديث",
-            value = if (hasNewer) {
-              "يتوفر إصدار أحدث: v${latestRemoteRelease?.latestVersionName}"
-            } else {
-              "التطبيق محدّث"
-            },
-            showDivider = false,
-          )
-          if (onCheckForUpdates != null) {
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-              onClick = onCheckForUpdates,
-              enabled = !isCheckingUpdates && !isBusy,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_check_updates_button"),
-            ) {
-              Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text(if (isCheckingUpdates) "جاري التحقق من التحديثات..." else "التحقق من وجود تحديثات")
+            GlassInputField(
+              value = retentionDaysText,
+              onValueChange = { if (it.length <= 5) retentionDaysText = it.filter(Char::isDigit) },
+              label = "مدة الاحتفاظ بالبيانات (بالأيام)",
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+              enabled = isSheikh,
+              singleLine = true,
+            )
+            Spacer(Modifier.height(10.dp))
+            GlassInputField(
+              value = privacyText,
+              onValueChange = { privacyText = it },
+              label = "سياسة الخصوصية وحماية البيانات",
+              enabled = isSheikh,
+              singleLine = false,
+              minLines = 3,
+            )
+            if (isSheikh) {
+              Spacer(Modifier.height(12.dp))
+              GlassButton(
+                onClick = {
+                  val threshold = ageThresholdText.toLongOrNull()?.coerceIn(10L, 17L) ?: 17L
+                  val retention = retentionDaysText.toLongOrNull()?.coerceIn(30L, 3650L) ?: 1825L
+                  viewModel.updateSettings(data, threshold, privacyText.trim(), retention)
+                },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth().testTag("settings_save_button"),
+              ) {
+                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("حفظ الإعدادات")
+              }
             }
           }
         }
-      }
 
-      if (isSheikh) {
         item {
-          DiwanCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Icon(Icons.Outlined.Science, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-              Spacer(Modifier.width(8.dp))
-              Text("بيانات الاختبار التجريبية", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
+          DiwanCard(modifier = Modifier.staggeredEntrance(2)) {
+            SettingsCardTitle(icon = Icons.Outlined.Backup, title = "النسخ الاحتياطي اليدوي والاستعادة")
             Spacer(Modifier.height(6.dp))
             Text(
-              "تتيح تجربة النظام بـ 3 أفخاذ و5 عوائل و20 فرداً و3 ديات وهمية مع إمكانية حذفها بالكامل بنقرة واحدة.",
+              "يمكنك تصدير نسخة احتياطية كاملة بصيغة JSON تشمل الأفخاذ والعوائل والأفراد والديات والمدفوعات وحفظها محلياً أو سحابياً مجاناً.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-              onClick = { showSeedDemoConfirm = true },
+            GlassButton(
+              onClick = { backupCreator.launch("alsheikh_backup_${System.currentTimeMillis()}.json") },
               enabled = !isBusy,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.fillMaxWidth().testTag("seed_demo_button"),
+              modifier = Modifier.fillMaxWidth().testTag("export_backup_button"),
             ) {
-              Icon(Icons.Outlined.Science, contentDescription = null, modifier = Modifier.size(18.dp))
+              Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(18.dp))
               Spacer(Modifier.width(6.dp))
-              Text("تحميل بيانات تجريبية للاختبار")
+              Text("تصدير نسخة احتياطية كاملة (JSON)")
             }
-            if (data.hasDemoData) {
+            if (isSheikh) {
               Spacer(Modifier.height(8.dp))
-              Button(
-                onClick = { showClearDemoConfirm = true },
+              GlassButton(
+                onClick = { backupPicker.launch(arrayOf("application/json", "text/plain")) },
                 enabled = !isBusy,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText, contentColor = Color.White),
-                modifier = Modifier.fillMaxWidth().testTag("clear_demo_button"),
+                tone = GlassButtonTone.TONAL,
+                modifier = Modifier.fillMaxWidth().testTag("restore_backup_button"),
               ) {
-                Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("حذف جميع البيانات التجريبية")
+                Text("استعادة من ملف نسخة احتياطية")
+              }
+            }
+          }
+        }
+
+        item {
+          val currentCode = BuildConfig.VERSION_CODE.toLong()
+          val hasNewer = latestRemoteRelease != null && latestRemoteRelease.isNewerThan(currentCode)
+          DiwanCard(modifier = Modifier.staggeredEntrance(3)) {
+            SettingsCardTitle(icon = Icons.Outlined.SystemUpdate, title = "إصدار التطبيق والتحديثات")
+            Spacer(Modifier.height(10.dp))
+            DiwanTonalWell(contentPadding = 12.dp) {
+              KeyValueRow(
+                label = "الإصدار الحالي",
+                value = "v${BuildConfig.VERSION_NAME} (رقم ${BuildConfig.VERSION_CODE})",
+              )
+              KeyValueRow(
+                label = "حالة التحديث",
+                value = if (hasNewer) {
+                  "يتوفر إصدار أحدث: v${latestRemoteRelease?.latestVersionName}"
+                } else {
+                  "التطبيق محدّث"
+                },
+                showDivider = false,
+              )
+            }
+            if (onCheckForUpdates != null) {
+              Spacer(Modifier.height(10.dp))
+              GlassButton(
+                onClick = onCheckForUpdates,
+                enabled = !isCheckingUpdates && !isBusy,
+                tone = GlassButtonTone.TONAL,
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .testTag("settings_check_updates_button"),
+              ) {
+                Icon(Icons.Outlined.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (isCheckingUpdates) "جاري التحقق من التحديثات..." else "التحقق من وجود تحديثات")
+              }
+            }
+          }
+        }
+
+        if (isSheikh) {
+          item {
+            DiwanCard(modifier = Modifier.staggeredEntrance(4)) {
+              SettingsCardTitle(icon = Icons.Outlined.Science, title = "بيانات الاختبار التجريبية")
+              Spacer(Modifier.height(6.dp))
+              Text(
+                "تتيح تجربة النظام بـ 3 أفخاذ و5 عوائل و20 فرداً و3 ديات وهمية مع إمكانية حذفها بالكامل بنقرة واحدة.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              Spacer(Modifier.height(12.dp))
+              GlassButton(
+                onClick = { showSeedDemoConfirm = true },
+                enabled = !isBusy,
+                tone = GlassButtonTone.TONAL,
+                modifier = Modifier.fillMaxWidth().testTag("seed_demo_button"),
+              ) {
+                Icon(Icons.Outlined.Science, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("تحميل بيانات تجريبية للاختبار")
+              }
+              if (data.hasDemoData) {
+                Spacer(Modifier.height(8.dp))
+                GlassButton(
+                  onClick = { showClearDemoConfirm = true },
+                  enabled = !isBusy,
+                  tone = GlassButtonTone.DESTRUCTIVE,
+                  modifier = Modifier.fillMaxWidth().testTag("clear_demo_button"),
+                ) {
+                  Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text("حذف جميع البيانات التجريبية")
+                }
               }
             }
           }
@@ -454,5 +425,24 @@ fun SettingsBackupScreen(
       onConfirm = { viewModel.clearDemoData(data) },
       onDismiss = { showClearDemoConfirm = false },
     )
+  }
+}
+
+@Composable
+private fun SettingsCardTitle(icon: ImageVector, title: String) {
+  val glass = LocalLiquidGlassPalette.current
+  Row(verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = glass.accentSoftBg,
+      border = BorderStroke(0.75.dp, glass.accentTint.copy(alpha = 0.25f)),
+      modifier = Modifier.size(32.dp),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = glass.accentTint, modifier = Modifier.size(18.dp))
+      }
+    }
+    Spacer(Modifier.width(10.dp))
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
   }
 }

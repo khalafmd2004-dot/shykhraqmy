@@ -41,14 +41,22 @@ class ClanLogicUnitTest {
   @Test
   fun ageCalculationAndAdultThreshold_workCorrectly() {
     val ref = dateMillis(2026, 6, 15)
-    val birthAdult = dateMillis(2008, 6, 15)
-    val birthOther = dateMillis(2008, 6, 16)
+    val birth16 = dateMillis(2010, 6, 15)
+    val birth17 = dateMillis(2009, 6, 15)
+    val birth18 = dateMillis(2008, 6, 15)
 
-    assertEquals(18, ClanFormatters.calculateAgeYears(birthAdult, ref))
-    assertTrue(ClanFormatters.isAdult(birthAdult, 18, ref))
+    assertEquals(16, ClanFormatters.calculateAgeYears(birth16, ref))
+    assertFalse(ClanFormatters.isAdult(birth16, ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
 
-    assertEquals(18, ClanFormatters.calculateAgeYears(birthOther, ref))
-    assertTrue(ClanFormatters.isAdult(birthOther, 18, ref))
+    assertEquals(17, ClanFormatters.calculateAgeYears(birth17, ref))
+    assertTrue(ClanFormatters.isAdult(birth17, ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
+
+    assertEquals(18, ClanFormatters.calculateAgeYears(birth18, ref))
+    assertTrue(ClanFormatters.isAdult(birth18, ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
+
+    // Legacy 18 in settings still resolves to 17 effective threshold
+    assertEquals(17, ClanFormatters.effectiveAdultAgeThreshold(18L))
+    assertEquals(17, ClanFormatters.effectiveAdultAgeThreshold(17L))
   }
 
   @Test
@@ -151,7 +159,7 @@ class ClanLogicUnitTest {
       members = listOf(member),
       branchesById = mapOf("b1" to branch),
       familiesById = mapOf("f1" to family),
-      adultAgeThreshold = 18,
+      adultAgeThreshold = ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD,
     )
     assertTrue(csv.startsWith("\uFEFF"))
     assertTrue(csv.contains("SH-1001"))

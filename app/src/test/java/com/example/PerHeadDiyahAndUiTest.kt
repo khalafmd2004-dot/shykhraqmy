@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -175,11 +176,12 @@ class PerHeadDiyahAndUiTest {
 
   @Test
   fun perHeadCalculator_remainderDistributedDeterministicallyAndDeduplicates() {
+    val adultBirth = 631152000000L // 1990
     val members = listOf(
-      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "أحمد", status = MemberStatus.ACTIVE.name),
-      Member(id = "m2", branchId = "b1", familyId = "f1", fullName = "باسم", status = MemberStatus.ACTIVE.name),
-      Member(id = "m3", branchId = "b1", familyId = "f1", fullName = "جاسم", status = MemberStatus.ACTIVE.name),
-      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "أحمد", status = MemberStatus.ACTIVE.name), // duplicate
+      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "أحمد", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m2", branchId = "b1", familyId = "f1", fullName = "باسم", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m3", branchId = "b1", familyId = "f1", fullName = "جاسم", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "أحمد", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name), // duplicate
     )
     val dist = DiyahMath.distributePerHead(10_000_000L, members)
     assertEquals(3, dist.size)
@@ -847,7 +849,7 @@ class PerHeadDiyahAndUiTest {
       members = data.members,
       branchesById = data.branchesById,
       familiesById = data.familiesById,
-      adultAgeThreshold = 18,
+      adultAgeThreshold = 17,
     )
     assertFalse(csv.contains("اسم الأب"))
     assertFalse(csv.contains("اسم الجد"))
@@ -923,5 +925,140 @@ class PerHeadDiyahAndUiTest {
     val withPhoneOp = memberOps.first { it.docId == "m_with_phone" }
     assertEquals("أحمد جاسم سالم", withPhoneOp.fields["fullName"])
     assertEquals("07701111111", withPhoneOp.fields["primaryPhone"])
+  }
+
+  @Test
+  fun age17IsClassifiedAsAdultInClanAndReportsEvenWithLegacy18Setting_and16IsMinor() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    ensureFirebase(context)
+    val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    fun yearMillis(y: Int): Long = java.util.Calendar.getInstance().apply {
+      clear()
+      set(java.util.Calendar.YEAR, y)
+      set(java.util.Calendar.MONTH, 0)
+      set(java.util.Calendar.DAY_OF_MONTH, 1)
+      set(java.util.Calendar.HOUR_OF_DAY, 12)
+    }.timeInMillis
+
+    val base = buildSampleWorkspace()
+    val m16 = Member(
+      id = "m_16", branchId = "b1", familyId = "f1", membershipNumber = "SH-2016",
+      fullName = "سيف جاسم سالم", birthDateMillis = yearMillis(currentYear - 16), status = MemberStatus.ACTIVE.name,
+    )
+    val m17 = Member(
+      id = "m_17", branchId = "b1", familyId = "f1", membershipNumber = "SH-2017",
+      fullName = "عمر جاسم سالم", birthDateMillis = yearMillis(currentYear - 17), status = MemberStatus.ACTIVE.name,
+    )
+    val m18 = Member(
+      id = "m_18", branchId = "b1", familyId = "f1", membershipNumber = "SH-2018",
+      fullName = "طارق جاسم سالم", birthDateMillis = yearMillis(currentYear - 18), status = MemberStatus.ACTIVE.name,
+    )
+    val mUnknown = Member(
+      id = "m_unk", branchId = "b1", familyId = "f1", membershipNumber = "SH-2099",
+      fullName = "ماجد جاسم سالم", birthDateMillis = 0L, status = MemberStatus.ACTIVE.name,
+    )
+    // Simulate legacy Firestore setting having adultAgeThreshold = 18L
+    val data = base.copy(
+      settings = base.settings.copy(adultAgeThreshold = 18L),
+      members = listOf(m16, m17, m18, mUnknown),
+    )
+    val vm = DiwanViewModel(DiwanRepository(context), "uid-1", "khalafkdp@gmail.com", "الشيخ خلف")
+
+    composeRule.setContent {
+      AlSheikhTheme(darkTheme = false) {
+        ClanScreen(
+          data = data,
+          viewModel = vm,
+          initialTab = ClanTabMode.MEMBERS,
+          onOpenMemberDetail = {},
+        )
+      }
+    }
+    composeRule.waitForIdle()
+
+    // Filter to Adults (+17): 17 and 18 appear, 16 and unknown do NOT
+    composeRule.onNodeWithText("البالغون (+17)").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithText("عمر جاسم سالم").assertIsDisplayed()
+    composeRule.onNodeWithText("طارق جاسم سالم").assertIsDisplayed()
+    composeRule.onNodeWithText("سيف جاسم سالم").assertDoesNotExist()
+    composeRule.onNodeWithText("ماجد جاسم سالم").assertDoesNotExist()
+
+    // Filter to Minors (<17): 16 appears, 17 does NOT
+    composeRule.onNodeWithText("دون البلوغ (<17)").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithText("سيف جاسم سالم").assertIsDisplayed()
+    composeRule.onNodeWithText("عمر جاسم سالم").assertDoesNotExist()
+  }
+
+  @Test
+  @Config(qualifiers = "w411dp-h891dp")
+  fun participantSelectorAndCalculator_allowManualAdditionOf16YearMinorAndUnknownMember() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    ensureFirebase(context)
+    val currentYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    fun yearMillis(y: Int): Long = java.util.Calendar.getInstance().apply {
+      clear()
+      set(java.util.Calendar.YEAR, y)
+      set(java.util.Calendar.MONTH, 0)
+      set(java.util.Calendar.DAY_OF_MONTH, 1)
+      set(java.util.Calendar.HOUR_OF_DAY, 12)
+    }.timeInMillis
+
+    val base = buildSampleWorkspace()
+    val m16 = Member(
+      id = "m_16", branchId = "b1", familyId = "f1", membershipNumber = "SH-2016",
+      fullName = "سيف قاصر", birthDateMillis = yearMillis(currentYear - 16), status = MemberStatus.ACTIVE.name,
+    )
+    val m17 = Member(
+      id = "m_17", branchId = "b1", familyId = "f1", membershipNumber = "SH-2017",
+      fullName = "عمر بالغ", birthDateMillis = yearMillis(currentYear - 17), status = MemberStatus.ACTIVE.name,
+    )
+    val m18 = Member(
+      id = "m_18", branchId = "b1", familyId = "f2", membershipNumber = "SH-2018",
+      fullName = "طارق بالغ", birthDateMillis = yearMillis(currentYear - 18), status = MemberStatus.ACTIVE.name,
+    )
+    val mUnknown = Member(
+      id = "m_unk", branchId = "b1", familyId = "f2", membershipNumber = "SH-2099",
+      fullName = "ماجد مجهول", birthDateMillis = 0L, status = MemberStatus.ACTIVE.name,
+    )
+    val data = base.copy(members = listOf(m16, m17, m18, mUnknown))
+    val vm = DiwanViewModel(DiwanRepository(context), "uid-1", "khalafkdp@gmail.com", "الشيخ خلف")
+
+    composeRule.setContent {
+      AlSheikhTheme(darkTheme = false) {
+        CreateCaseScreen(
+          data = data,
+          viewModel = vm,
+          isBusy = false,
+          onBack = {},
+          onCaseCreated = {},
+        )
+      }
+    }
+
+    composeRule.onNodeWithTag("case_title_input").performTextInput("دية اختبار العمر")
+    composeRule.onNodeWithTag("case_target_input").performTextInput("300000")
+    composeRule.onNodeWithTag("case_step1_next").performClick()
+    composeRule.waitForIdle()
+
+    // Select ALL -> only m17 and m18 are auto-included (2 heads)
+    composeRule.onNodeWithTag("selector_tab_all").performClick()
+    composeRule.onNodeWithTag("selector_all_switch").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithText("المشمولون: 2 فرد").assertIsDisplayed()
+
+    // Switch to Individuals tab, manually include the 16-year-old minor -> becomes 3 heads
+    composeRule.onNodeWithTag("selector_tab_individuals").performClick()
+    composeRule.onNodeWithTag("selector_age_filter_MINOR").performClick()
+    composeRule.onNodeWithTag("selector_member_m_16").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithText("المشمولون: 3 فرد").assertIsDisplayed()
+
+    // Proceed to calculator step 3 -> 300,000 / 3 heads = 100,000 IQD per head
+    composeRule.onNodeWithTag("case_step2_next").performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithText("3 رأس").performScrollTo().assertIsDisplayed()
+    composeRule.onNodeWithText("100,000 د.ع").performScrollTo().assertIsDisplayed()
   }
 }

@@ -17,18 +17,20 @@ data class DiyahParticipantSelection(
   val selectedIndividualIds: Set<String> = emptySet(),
   val manuallyExcludedIds: Set<String> = emptySet(),
 ) {
-  fun resolveIncludedMembers(allMembers: List<Member>): List<Member> {
+  fun resolveIncludedMembers(
+    allMembers: List<Member>,
+    adultThreshold: Int = ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD,
+    referenceMillis: Long = System.currentTimeMillis(),
+  ): List<Member> {
     val active = allMembers.filter { it.status == MemberStatus.ACTIVE.name }
     val pickedIds = LinkedHashSet<String>()
     for (m in active) {
-      val hasKnown = ClanFormatters.hasKnownBirthDate(m.birthDateMillis)
-      val age = if (hasKnown) ClanFormatters.calculateAgeYears(m.birthDateMillis) else 0
-
       val matchesGroup = selectAllActive ||
         m.branchId in selectedBranchIds ||
         m.familyId in selectedFamilyIds
 
-      val autoInclude = matchesGroup && (!hasKnown || age >= 17)
+      val autoInclude = matchesGroup &&
+        ClanFormatters.isAdult(m.birthDateMillis, adultThreshold, referenceMillis)
       val manualInclude = m.id in selectedIndividualIds
 
       val shouldInclude = (autoInclude || manualInclude) && m.id !in manuallyExcludedIds

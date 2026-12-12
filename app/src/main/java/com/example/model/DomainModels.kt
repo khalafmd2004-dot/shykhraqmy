@@ -116,7 +116,7 @@ data class AppSettings(
   val tribeId: String = "",
   val ownerUid: String = "",
   val staffUids: List<String> = emptyList(),
-  val adultAgeThreshold: Long = 18L,
+  val adultAgeThreshold: Long = 17L,
   val currencyCode: String = "IQD",
   val privacyPolicyText: String =
     "تُجمع بيانات أبناء العشيرة لغرض التنظيم الإداري وتنسيق شؤون الديات فقط بموافقة موثقة، وتُحفظ وفق سياسة الخصوصية والاحتفاظ المعتمدة من الشيخ والإدارة.",

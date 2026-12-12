@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,22 +14,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.History
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,24 +29,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.DiwanTonalWell
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassToolbar
+import com.example.ui.components.LiquidGlassAmbientBackground
 import com.example.ui.components.MinimalPill
 import com.example.ui.components.MinimalSearchField
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.util.ClanFormatters
 import com.example.viewmodel.DiwanWorkspaceData
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuditLogScreen(
   data: DiwanWorkspaceData,
   onBack: () -> Unit,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   var searchQuery by remember { mutableStateOf("") }
   var entityFilter by remember { mutableStateOf<String?>(null) }
   var pageLimit by remember { mutableIntStateOf(30) }
@@ -71,76 +71,70 @@ fun AuditLogScreen(
   }
   val visibleLogs = filteredLogs.take(pageLimit)
 
-  Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    topBar = {
-      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-        TopAppBar(
-          title = { Text("سجل العمليات والتدقيق", fontWeight = FontWeight.Bold) },
-          navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("audit_back")) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-            }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-          ),
+  LiquidGlassAmbientBackground {
+    Scaffold(
+      containerColor = Color.Transparent,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      topBar = {
+        GlassToolbar(
+          title = "سجل العمليات والتدقيق",
+          onBack = onBack,
+          backTestTag = "audit_back",
         )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      }
-    },
-  ) { innerPadding ->
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
-        .padding(innerPadding),
-    ) {
+      },
+    ) { innerPadding ->
       Column(
         modifier = Modifier
-          .fillMaxWidth()
-          .background(MaterialTheme.colorScheme.surface)
-          .padding(16.dp),
+          .fillMaxSize()
+          .padding(innerPadding),
       ) {
-        MinimalSearchField(
-          value = searchQuery,
-          onValueChange = { searchQuery = it },
-          placeholder = "ابحث في السجل بالاسم أو الوصف أو العملية...",
-          modifier = Modifier.testTag("audit_search_input"),
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
+        Column(
           modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .background(glass.glassElevated)
+            .padding(16.dp),
         ) {
-          val categories = listOf(
-            null to "الكل",
-            "TRIBE" to "العشيرة",
-            "MEMBER" to "الأفراد",
-            "BRANCH" to "الأفخاذ",
-            "FAMILY" to "العوائل",
-            "CASE" to "الديات",
-            "CASE_MEMBER" to "الحصص",
-            "PAYMENT" to "المدفوعات",
-            "USER" to "الفريق",
-            "INVITE" to "الدعوات",
-            "SYSTEM" to "النظام",
+          MinimalSearchField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = "ابحث في السجل بالاسم أو الوصف أو العملية...",
+            modifier = Modifier.testTag("audit_search_input"),
           )
-          categories.forEach { (key, label) ->
-            MinimalFilterChip(
-              selected = entityFilter == key,
-              onClick = { entityFilter = key },
-              label = label,
+          Spacer(Modifier.height(8.dp))
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            val categories = listOf(
+              null to "الكل",
+              "TRIBE" to "العشيرة",
+              "MEMBER" to "الأفراد",
+              "BRANCH" to "الأفخاذ",
+              "FAMILY" to "العوائل",
+              "CASE" to "الديات",
+              "CASE_MEMBER" to "الحصص",
+              "PAYMENT" to "المدفوعات",
+              "USER" to "الفريق",
+              "INVITE" to "الدعوات",
+              "SYSTEM" to "النظام",
             )
+            categories.forEach { (key, label) ->
+              MinimalFilterChip(
+                selected = entityFilter == key,
+                onClick = { entityFilter = key },
+                label = label,
+              )
+            }
           }
         }
-      }
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(0.8.dp)
+            .background(glass.specularBottomRim),
+        )
 
       if (visibleLogs.isEmpty()) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -156,12 +150,12 @@ fun AuditLogScreen(
           contentPadding = PaddingValues(16.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          items(visibleLogs, key = { it.id }) { log ->
+          itemsIndexed(visibleLogs, key = { _, log -> log.id }) { idx, log ->
             val isSensitive = log.actionType.contains("REVERSAL") ||
               log.actionType.contains("EXEMPT") ||
               log.actionType.contains("REFUSE") ||
               log.actionType.contains("EXCLUDE")
-            DiwanCard(contentPadding = 14.dp) {
+            DiwanCard(contentPadding = 14.dp, modifier = Modifier.staggeredEntrance(idx)) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,29 +185,31 @@ fun AuditLogScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
               if (!log.oldValue.isNullOrBlank() || !log.newValue.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
-                if (!log.oldValue.isNullOrBlank()) {
-                  Text(
-                    text = "السابق: ${log.oldValue}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-                if (!log.newValue.isNullOrBlank()) {
-                  Text(
-                    text = "الجديد: ${log.newValue}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                  )
+                Spacer(Modifier.height(8.dp))
+                DiwanTonalWell(contentPadding = 10.dp) {
+                  if (!log.oldValue.isNullOrBlank()) {
+                    Text(
+                      text = "السابق: ${log.oldValue}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  if (!log.newValue.isNullOrBlank()) {
+                    Text(
+                      text = "الجديد: ${log.newValue}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.primary,
+                    )
+                  }
                 }
               }
             }
           }
           if (filteredLogs.size > visibleLogs.size) {
             item {
-              OutlinedButton(
+              GlassButton(
                 onClick = { pageLimit += 30 },
-                shape = RoundedCornerShape(10.dp),
+                tone = GlassButtonTone.TONAL,
                 modifier = Modifier.fillMaxWidth(),
               ) {
                 Text("عرض المزيد (${filteredLogs.size - visibleLogs.size} متبقي)")
@@ -222,6 +218,7 @@ fun AuditLogScreen(
           }
         }
       }
+    }
     }
   }
 }

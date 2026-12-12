@@ -48,13 +48,17 @@ class Phase1UnitTest {
     // 0L birthdate must not be treated as known birthdate or adult
     assertFalse(ClanFormatters.hasKnownBirthDate(0L, ref))
     assertEquals(0, ClanFormatters.calculateAgeYears(0L, ref))
-    assertFalse(ClanFormatters.isAdult(0L, 18, ref))
+    assertFalse(ClanFormatters.isAdult(0L, ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
+
+    // Age 16 is minor; age 17 is adult
+    assertFalse(ClanFormatters.isAdult(dateMillis(2010, 1, 1), ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
+    assertTrue(ClanFormatters.isAdult(dateMillis(2009, 1, 1), ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
 
     // Pre-1970 negative epoch millis (e.g. 1955-06-15) must be valid and adult
     val eldersMillis = dateMillis(1955, 6, 15)
     assertTrue(ClanFormatters.hasKnownBirthDate(eldersMillis, ref))
     assertEquals(71, ClanFormatters.calculateAgeYears(eldersMillis, ref))
-    assertTrue(ClanFormatters.isAdult(eldersMillis, 18, ref))
+    assertTrue(ClanFormatters.isAdult(eldersMillis, ClanFormatters.DEFAULT_ADULT_AGE_THRESHOLD, ref))
 
     // Invalid date inputs or future dates rejected by parser
     assertEquals(null, ClanFormatters.parseBirthDateInput("2040-01-01"))
@@ -146,7 +150,7 @@ class Phase1UnitTest {
     val caseObj = DiyahCase(id = "c1", tribeId = "t1", ownerUid = "u1", referenceNumber = "DY-2026-001", title = "دية", targetAmount = 100_000L)
     val cm = CaseMember(id = "cm1", tribeId = "t1", caseId = "c1", memberId = "m1", branchId = "b1", familyId = "f1", ownerUid = "u1", memberName = "محمد علي حسن", branchName = "الفخذ الأول", familyName = "العائلة الأولى", shareAmount = 100_000L, remainingAmount = 100_000L)
 
-    val csv = ExportUtils.buildMembersCsv(listOf(member), mapOf("b1" to branch), mapOf("f1" to family), 18)
+    val csv = ExportUtils.buildMembersCsv(listOf(member), mapOf("b1" to branch), mapOf("f1" to family), 17)
     assertTrue(csv.contains("غير محدد"))
     assertTrue(csv.contains("غير محدد التاريخ"))
 

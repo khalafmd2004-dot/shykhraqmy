@@ -240,7 +240,7 @@ object BackupValidator {
 
       // 2. Optional AppSettings update (never creates/deletes app_settings document)
       if (settingsObj != null) {
-        val threshold = settingsObj.optLong("adultAgeThreshold", 18L)
+        val threshold = settingsObj.optLong("adultAgeThreshold", 17L)
         val retention = settingsObj.optLong("retentionPolicyDays", 1825L)
         val policy = settingsObj.optString("privacyPolicyText").trim().take(2000)
         require(threshold in 10L..30L) { "سن البلوغ الإداري في النسخة غير صالح ($threshold)." }

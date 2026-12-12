@@ -242,7 +242,7 @@ class DiwanViewModel(
       .filter { it.uid != currentUserId }
 
     val settings = settingsList.firstOrNull() ?: AppSettings()
-    val threshold = settings.adultAgeThreshold.toInt().coerceIn(10, 30)
+    val threshold = ClanFormatters.effectiveAdultAgeThreshold(settings.adultAgeThreshold)
     val activeMembers = members.filter { it.status == MemberStatus.ACTIVE.name }
     val unknownBirthDates = activeMembers.count { !ClanFormatters.hasKnownBirthDate(it.birthDateMillis) }
     val adults = activeMembers.count { ClanFormatters.isAdult(it.birthDateMillis, threshold) }

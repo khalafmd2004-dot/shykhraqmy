@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,30 +19,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -54,11 +50,19 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.model.AppRelease
+import com.example.ui.components.AlSheikhMotion
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.DiwanTonalWell
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassInputField
+import com.example.ui.components.GlassToolbar
 import com.example.ui.components.KeyValueRow
+import com.example.ui.components.LiquidGlassAmbientBackground
 import com.example.ui.components.MinimalPill
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
 import com.example.ui.theme.StatusPaidBg
@@ -71,7 +75,6 @@ import com.example.viewmodel.DiwanWorkspaceData
 
 private val SHA256_HEX_REGEX = Regex("^[a-fA-F0-9]{64}$")
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppReleaseAdminScreen(
   data: DiwanWorkspaceData,
@@ -121,63 +124,44 @@ fun AppReleaseAdminScreen(
   var releaseNotesText by remember { mutableStateOf("") }
   var validationError by remember { mutableStateOf<String?>(null) }
 
-  Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    topBar = {
-      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-        TopAppBar(
-          title = {
-            Column {
-              Text("تحديثات وإصدارات التطبيق", fontWeight = FontWeight.Bold)
-              Text(
-                text = "نافذة خاصة بمالك التطبيق فقط",
-                style = MaterialTheme.typography.labelSmall,
-                color = GoldDeepText,
-              )
-            }
-          },
-          navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("app_updates_back")) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-            }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-          ),
+  LiquidGlassAmbientBackground {
+    Scaffold(
+      containerColor = Color.Transparent,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      topBar = {
+        GlassToolbar(
+          title = "تحديثات وإصدارات التطبيق",
+          subtitle = "نافذة خاصة بمالك التطبيق فقط",
+          onBack = onBack,
+          backTestTag = "app_updates_back",
         )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      },
+    ) { innerPadding ->
+      if (!isPlatformOwner) {
+        Column(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+            .padding(16.dp),
+        ) {
+          EmptyStateView(
+            icon = Icons.Outlined.Lock,
+            title = "نافذة حصرية لمالك التطبيق",
+            subtitle = "نشر التحديثات المركزية وإدارة إصدارات التطبيق متاح لحساب مالك التطبيق فقط لحماية الأجهزة.",
+          )
+        }
+        return@Scaffold
       }
-    },
-  ) { innerPadding ->
-    if (!isPlatformOwner) {
-      Column(
+
+      LazyColumn(
         modifier = Modifier
           .fillMaxSize()
-          .padding(innerPadding)
-          .padding(16.dp),
+          .padding(innerPadding),
+        contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        EmptyStateView(
-          icon = Icons.Outlined.Lock,
-          title = "نافذة حصرية لمالك التطبيق",
-          subtitle = "نشر التحديثات المركزية وإدارة إصدارات التطبيق متاح لحساب مالك التطبيق فقط لحماية الأجهزة.",
-        )
-      }
-      return@Scaffold
-    }
-
-    LazyColumn(
-      modifier = Modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
-        .padding(innerPadding),
-      contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 32.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
       item {
-        DiwanCard {
+        DiwanCard(modifier = Modifier.staggeredEntrance(0)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -203,26 +187,28 @@ fun AppReleaseAdminScreen(
               contentColor = GoldDeepText,
             )
           }
-          Spacer(Modifier.height(8.dp))
-          KeyValueRow(label = "معرّف الحزمة", value = BuildConfig.APPLICATION_ID)
-          KeyValueRow(label = "الإصدار المثبت", value = "${BuildConfig.VERSION_NAME} (رقم ${BuildConfig.VERSION_CODE})")
-          KeyValueRow(
-            label = "بصمة شهادة التوقيع",
-            value = if (installedSigningHex.isNotBlank()) {
-              ApkIntegrityVerifier.formatFingerprint(installedSigningHex)
-            } else {
-              "غير متوفرة"
-            },
-            showDivider = false,
-          )
+          Spacer(Modifier.height(10.dp))
+          DiwanTonalWell(contentPadding = 12.dp) {
+            KeyValueRow(label = "معرّف الحزمة", value = BuildConfig.APPLICATION_ID)
+            KeyValueRow(label = "الإصدار المثبت", value = "${BuildConfig.VERSION_NAME} (رقم ${BuildConfig.VERSION_CODE})")
+            KeyValueRow(
+              label = "بصمة شهادة التوقيع",
+              value = if (installedSigningHex.isNotBlank()) {
+                ApkIntegrityVerifier.formatFingerprint(installedSigningHex)
+              } else {
+                "غير متوفرة"
+              },
+              showDivider = false,
+            )
+          }
           if (installedSigningHex.isNotBlank()) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
+            Spacer(Modifier.height(10.dp))
+            GlassButton(
               onClick = {
                 clipboard.setText(AnnotatedString(installedSigningHex))
                 onShowMessage("تم نسخ بصمة شهادة التوقيع SHA-256")
               },
-              shape = RoundedCornerShape(10.dp),
+              tone = GlassButtonTone.TONAL,
               modifier = Modifier.fillMaxWidth().testTag("copy_signing_sha_button"),
             ) {
               Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -234,7 +220,7 @@ fun AppReleaseAdminScreen(
       }
 
       item {
-        DiwanCard {
+        DiwanCard(modifier = Modifier.staggeredEntrance(1)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -262,37 +248,41 @@ fun AppReleaseAdminScreen(
               )
             }
           }
-          Spacer(Modifier.height(8.dp))
+          Spacer(Modifier.height(10.dp))
           if (latestRemoteRelease == null) {
-            Text(
-              text = "لم يُنشر أي إصدار مركزي في السحابة بعد. استخدم النموذج أدناه لنشر أول إصدار بعد بناء APK على GitHub.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            DiwanTonalWell(contentPadding = 12.dp) {
+              Text(
+                text = "لم يُنشر أي إصدار مركزي في السحابة بعد. استخدم النموذج أدناه لنشر أول إصدار بعد بناء APK على GitHub.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
           } else {
-            KeyValueRow(
-              label = "الإصدار المنشور",
-              value = "v${latestRemoteRelease.latestVersionName} (رقم ${latestRemoteRelease.latestVersionCode})",
-            )
-            KeyValueRow(
-              label = "أقل إصدار مدعوم",
-              value = latestRemoteRelease.minSupportedVersionCode.toString(),
-            )
-            KeyValueRow(
-              label = "بصمة SHA-256",
-              value = "${latestRemoteRelease.sha256.take(16)}...",
-            )
-            KeyValueRow(
-              label = "رابط الحزمة",
-              value = latestRemoteRelease.apkUrl,
-              showDivider = false,
-            )
+            DiwanTonalWell(contentPadding = 12.dp) {
+              KeyValueRow(
+                label = "الإصدار المنشور",
+                value = "v${latestRemoteRelease.latestVersionName} (رقم ${latestRemoteRelease.latestVersionCode})",
+              )
+              KeyValueRow(
+                label = "أقل إصدار مدعوم",
+                value = latestRemoteRelease.minSupportedVersionCode.toString(),
+              )
+              KeyValueRow(
+                label = "بصمة SHA-256",
+                value = "${latestRemoteRelease.sha256.take(16)}...",
+              )
+              KeyValueRow(
+                label = "رابط الحزمة",
+                value = latestRemoteRelease.apkUrl,
+                showDivider = false,
+              )
+            }
           }
           Spacer(Modifier.height(10.dp))
-          OutlinedButton(
+          GlassButton(
             onClick = onCheckNow,
             enabled = !isChecking && !isPublishing,
-            shape = RoundedCornerShape(10.dp),
+            tone = GlassButtonTone.TONAL,
             modifier = Modifier.fillMaxWidth().testTag("admin_check_updates_button"),
           ) {
             Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -303,7 +293,7 @@ fun AppReleaseAdminScreen(
       }
 
       item {
-        DiwanCard {
+        DiwanCard(modifier = Modifier.staggeredEntrance(2)) {
           Text(
             text = "نشر تحديث جديد لجميع الأجهزة",
             style = MaterialTheme.typography.titleMedium,
@@ -321,18 +311,18 @@ fun AppReleaseAdminScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            OutlinedTextField(
+            GlassInputField(
               value = versionCodeText,
               onValueChange = { versionCodeText = it.filter(Char::isDigit); validationError = null },
-              label = { Text("رقم الإصدار (versionCode)") },
+              label = "رقم الإصدار (versionCode)",
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("release_version_code_input"),
             )
-            OutlinedTextField(
+            GlassInputField(
               value = versionNameText,
               onValueChange = { versionNameText = it; validationError = null },
-              label = { Text("اسم الإصدار (versionName)") },
+              label = "اسم الإصدار (versionName)",
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("release_version_name_input"),
             )
@@ -343,18 +333,18 @@ fun AppReleaseAdminScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            OutlinedTextField(
+            GlassInputField(
               value = minSupportedText,
               onValueChange = { minSupportedText = it.filter(Char::isDigit); validationError = null },
-              label = { Text("أقل إصدار مدعوم") },
+              label = "أقل إصدار مدعوم",
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("release_min_supported_input"),
             )
-            OutlinedTextField(
+            GlassInputField(
               value = fileSizeBytesText,
               onValueChange = { fileSizeBytesText = it.filter(Char::isDigit); validationError = null },
-              label = { Text("الحجم بالبايت (اختياري)") },
+              label = "الحجم بالبايت (اختياري)",
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
               singleLine = true,
               modifier = Modifier.weight(1f).testTag("release_size_bytes_input"),
@@ -362,80 +352,91 @@ fun AppReleaseAdminScreen(
           }
 
           Spacer(Modifier.height(10.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = "تحديث إجباري (يمنع زر لاحقاً)",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-              )
-              Text(
-                text = "يُفعّل عند وجود إصلاح أمني أو خلل مهم لمنع استخدام الإصدارات القديمة.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+          DiwanTonalWell(contentPadding = 12.dp) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "تحديث إجباري (يمنع زر لاحقاً)",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                  text = "يُفعّل عند وجود إصلاح أمني أو خلل مهم لمنع استخدام الإصدارات القديمة.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = mandatory,
+                onCheckedChange = { mandatory = it },
+                modifier = Modifier.testTag("release_mandatory_switch"),
               )
             }
-            Switch(
-              checked = mandatory,
-              onCheckedChange = { mandatory = it },
-              modifier = Modifier.testTag("release_mandatory_switch"),
-            )
           }
 
           Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
+          GlassInputField(
             value = apkUrlText,
             onValueChange = { apkUrlText = it; validationError = null },
-            label = { Text("رابط APK المباشر (HTTPS)") },
-            placeholder = { Text("https://github.com/.../releases/download/v1.2.0/app-debug.apk") },
+            label = "رابط APK المباشر (HTTPS)",
+            placeholder = "https://github.com/.../releases/download/v1.2.0/app-debug.apk",
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("release_apk_url_input"),
+            modifier = Modifier.testTag("release_apk_url_input"),
           )
 
           Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
+          GlassInputField(
             value = sha256Text,
             onValueChange = { sha256Text = it.trim(); validationError = null },
-            label = { Text("بصمة الملف SHA-256 (64 حرفاً)") },
-            placeholder = { Text("a1b2c3... (64 hex chars)") },
+            label = "بصمة الملف SHA-256 (64 حرفاً)",
+            placeholder = "a1b2c3... (64 hex chars)",
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("release_sha256_input"),
+            modifier = Modifier.testTag("release_sha256_input"),
           )
 
           Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
+          GlassInputField(
             value = signingSha256Text,
             onValueChange = { signingSha256Text = it.trim(); validationError = null },
-            label = { Text("بصمة شهادة التوقيع المتوقعة (SHA-256)") },
+            label = "بصمة شهادة التوقيع المتوقعة (SHA-256)",
             singleLine = true,
-            modifier = Modifier.fillMaxWidth().testTag("release_signing_sha256_input"),
+            modifier = Modifier.testTag("release_signing_sha256_input"),
           )
 
           Spacer(Modifier.height(10.dp))
-          OutlinedTextField(
+          GlassInputField(
             value = releaseNotesText,
             onValueChange = { releaseNotesText = it; validationError = null },
-            label = { Text("ملاحظات الإصدار (تظهر للمستخدمين)") },
-            placeholder = { Text("تحسينات في الأداء وإصلاحات مهمة...") },
+            label = "ملاحظات الإصدار (تظهر للمستخدمين)",
+            placeholder = "تحسينات في الأداء وإصلاحات مهمة...",
+            singleLine = false,
             minLines = 3,
-            modifier = Modifier.fillMaxWidth().testTag("release_notes_input"),
+            modifier = Modifier.testTag("release_notes_input"),
           )
 
-          if (validationError != null) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-              text = validationError!!,
-              color = StatusUnpaidText,
-              style = MaterialTheme.typography.bodySmall,
-            )
+          AnimatedVisibility(
+            visible = validationError != null,
+            enter = expandVertically(tween(AlSheikhMotion.FAST_MS)) + fadeIn(tween(AlSheikhMotion.FAST_MS)),
+            exit = shrinkVertically(tween(AlSheikhMotion.FAST_MS)) + fadeOut(tween(120)),
+          ) {
+            if (validationError != null) {
+              Column {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                  text = validationError!!,
+                  color = StatusUnpaidText,
+                  style = MaterialTheme.typography.bodySmall,
+                )
+              }
+            }
           }
 
           Spacer(Modifier.height(14.dp))
-          Button(
+          GlassButton(
             onClick = {
               val vCode = versionCodeText.toLongOrNull()
               val minSup = minSupportedText.toLongOrNull()
@@ -484,7 +485,6 @@ fun AppReleaseAdminScreen(
               }
             },
             enabled = !isPublishing,
-            shape = RoundedCornerShape(10.dp),
             modifier = Modifier
               .fillMaxWidth()
               .testTag("publish_release_button"),
@@ -501,7 +501,7 @@ fun AppReleaseAdminScreen(
       }
       if (releaseHistory.isEmpty()) {
         item {
-          DiwanCard {
+          DiwanTonalWell {
             Text(
               text = "لا توجد إصدارات سابقة مسجلة بعد.",
               style = MaterialTheme.typography.bodySmall,
@@ -510,8 +510,8 @@ fun AppReleaseAdminScreen(
           }
         }
       } else {
-        items(releaseHistory, key = { it.id.ifBlank { "rel_${it.latestVersionCode}" } }) { rel ->
-          DiwanCard(contentPadding = 14.dp) {
+        itemsIndexed(releaseHistory, key = { _, rel -> rel.id.ifBlank { "rel_${rel.latestVersionCode}" } }) { idx, rel ->
+          DiwanCard(contentPadding = 14.dp, modifier = Modifier.staggeredEntrance(idx)) {
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -545,6 +545,7 @@ fun AppReleaseAdminScreen(
           }
         }
       }
+    }
     }
   }
 }

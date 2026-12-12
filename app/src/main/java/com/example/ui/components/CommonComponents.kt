@@ -1,9 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,31 +19,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Diversity3
 import androidx.compose.material.icons.outlined.Gavel
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,11 +54,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.CaseStatus
 import com.example.model.PaymentStatus
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.MutedGold
 import com.example.ui.theme.StatusExemptBg
 import com.example.ui.theme.StatusExemptText
@@ -83,23 +77,45 @@ import com.example.viewmodel.DiwanWorkspaceData
 fun DiwanCard(
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
-  containerColor: Color = MaterialTheme.colorScheme.surface,
-  borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
-  contentPadding: androidx.compose.ui.unit.Dp = 16.dp,
+  containerColor: Color = Color.Unspecified,
+  borderColor: Color = Color.Unspecified,
+  contentPadding: Dp = 16.dp,
+  showBorder: Boolean = true,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val shape = MaterialTheme.shapes.medium
-  Card(
-    modifier = modifier
-      .fillMaxWidth()
-      .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-    shape = shape,
-    colors = CardDefaults.cardColors(containerColor = containerColor),
-    border = BorderStroke(1.dp, borderColor),
-    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-  ) {
-    Column(modifier = Modifier.padding(contentPadding), content = content)
-  }
+  GlassCard(
+    modifier = modifier,
+    depth = GlassDepth.REGULAR,
+    contentPadding = contentPadding,
+    containerTint = if (containerColor != Color.Unspecified) containerColor else null,
+    borderTint = when {
+      !showBorder -> Color.Transparent
+      borderColor != Color.Unspecified -> borderColor
+      else -> null
+    },
+    onClick = onClick,
+    content = content,
+  )
+}
+
+@Composable
+fun DiwanTonalWell(
+  modifier: Modifier = Modifier,
+  onClick: (() -> Unit)? = null,
+  containerColor: Color = Color.Unspecified,
+  contentPadding: Dp = 14.dp,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  GlassCard(
+    modifier = modifier,
+    depth = GlassDepth.SUBTLE,
+    shape = RoundedCornerShape(16.dp),
+    cornerRadiusDp = 16.dp,
+    contentPadding = contentPadding,
+    containerTint = if (containerColor != Color.Unspecified) containerColor else null,
+    onClick = onClick,
+    content = content,
+  )
 }
 
 @Composable
@@ -109,60 +125,20 @@ fun StatTile(
   icon: ImageVector,
   modifier: Modifier = Modifier,
   subtitle: String? = null,
-  accentBg: Color = MaterialTheme.colorScheme.primaryContainer,
-  accentTint: Color = MaterialTheme.colorScheme.primary,
+  accentBg: Color = LocalLiquidGlassPalette.current.accentSoftBg,
+  accentTint: Color = LocalLiquidGlassPalette.current.accentTint,
   onClick: (() -> Unit)? = null,
 ) {
-  DiwanCard(modifier = modifier, onClick = onClick, contentPadding = 14.dp) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween,
-      modifier = Modifier.fillMaxWidth(),
-    ) {
-      Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f),
-      )
-      Spacer(Modifier.width(8.dp))
-      Box(
-        modifier = Modifier
-          .size(32.dp)
-          .clip(RoundedCornerShape(8.dp))
-          .background(accentBg),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = title,
-          tint = accentTint,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-    }
-    Spacer(Modifier.height(10.dp))
-    Text(
-      text = value,
-      style = MaterialTheme.typography.titleLarge,
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onSurface,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-    if (!subtitle.isNullOrBlank()) {
-      Spacer(Modifier.height(2.dp))
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    }
-  }
+  GlassStatCard(
+    title = title,
+    value = value,
+    icon = icon,
+    modifier = modifier,
+    subtitle = subtitle,
+    accentBg = accentBg,
+    accentTint = accentTint,
+    onClick = onClick,
+  )
 }
 
 @Composable
@@ -170,13 +146,22 @@ fun MinimalProgressBar(
   progress: Float,
   modifier: Modifier = Modifier,
   fillColor: Color = MaterialTheme.colorScheme.primary,
-  trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+  trackColor: Color = LocalLiquidGlassPalette.current.glassSubtle,
 ) {
+  val reduceMotion = rememberReduceMotion()
   val clamped = progress.coerceIn(0f, 1f)
+  val animatedProgress by animateFloatAsState(
+    targetValue = clamped,
+    animationSpec = if (reduceMotion) snap() else tween(
+      durationMillis = AlSheikhMotion.EMPHASIZED_MS,
+      easing = FastOutSlowInEasing,
+    ),
+    label = "minimal_progress",
+  )
   Canvas(
     modifier = modifier
       .fillMaxWidth()
-      .height(8.dp),
+      .height(9.dp),
   ) {
     val radius = CornerRadius(size.height / 2f, size.height / 2f)
     drawRoundRect(
@@ -185,11 +170,11 @@ fun MinimalProgressBar(
       size = size,
       cornerRadius = radius,
     )
-    if (clamped > 0f) {
+    if (animatedProgress > 0f) {
       drawRoundRect(
         color = fillColor,
         topLeft = Offset.Zero,
-        size = Size(width = size.width * clamped, height = size.height),
+        size = Size(width = size.width * animatedProgress, height = size.height),
         cornerRadius = radius,
       )
     }
@@ -203,14 +188,27 @@ fun MinimalDiyahSummaryChart(
   remainingAmount: Long,
   modifier: Modifier = Modifier,
 ) {
+  val glass = LocalLiquidGlassPalette.current
+  val reduceMotion = rememberReduceMotion()
   val denominator = (collectedAmount + remainingAmount).coerceAtLeast(targetAmount).coerceAtLeast(1L)
-  val collectedRatio = (collectedAmount.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
-  val remainingRatio = (remainingAmount.toFloat() / denominator.toFloat()).coerceIn(0f, 1f - collectedRatio)
-  val pctText = String.format(java.util.Locale.US, "%.1f%%", collectedRatio * 100f)
+  val targetCollectedRatio = (collectedAmount.toFloat() / denominator.toFloat()).coerceIn(0f, 1f)
+  val targetRemainingRatio = (remainingAmount.toFloat() / denominator.toFloat()).coerceIn(0f, 1f - targetCollectedRatio)
 
-  val collectedColor = MaterialTheme.colorScheme.primary
+  val animatedCollectedRatio by animateFloatAsState(
+    targetValue = targetCollectedRatio,
+    animationSpec = if (reduceMotion) snap() else tween(durationMillis = AlSheikhMotion.EMPHASIZED_MS, easing = FastOutSlowInEasing),
+    label = "chart_collected_ratio",
+  )
+  val animatedRemainingRatio by animateFloatAsState(
+    targetValue = targetRemainingRatio,
+    animationSpec = if (reduceMotion) snap() else tween(durationMillis = AlSheikhMotion.EMPHASIZED_MS, easing = FastOutSlowInEasing),
+    label = "chart_remaining_ratio",
+  )
+  val pctText = String.format(java.util.Locale.US, "%.1f%%", targetCollectedRatio * 100f)
+
+  val collectedColor = StatusPaidText
   val remainingColor = MutedGold
-  val trackColor = MaterialTheme.colorScheme.surfaceVariant
+  val trackColor = glass.glassSubtle
 
   Column(modifier = modifier.fillMaxWidth()) {
     Row(
@@ -223,14 +221,14 @@ fun MinimalDiyahSummaryChart(
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurface,
       )
-      Text(
+      AnimatedMetricText(
         text = pctText,
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.primary,
+        color = glass.accentTint,
       )
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(10.dp))
     Canvas(
       modifier = Modifier
         .fillMaxWidth()
@@ -243,8 +241,8 @@ fun MinimalDiyahSummaryChart(
         size = size,
         cornerRadius = corner,
       )
-      val collectedWidth = size.width * collectedRatio
-      val remainingWidth = size.width * remainingRatio
+      val collectedWidth = size.width * animatedCollectedRatio
+      val remainingWidth = size.width * animatedRemainingRatio
       if (collectedWidth > 0f) {
         drawRoundRect(
           color = collectedColor,
@@ -262,14 +260,29 @@ fun MinimalDiyahSummaryChart(
         )
       }
     }
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(12.dp))
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      ChartLegendItem(color = collectedColor, label = "المحصل", value = ClanFormatters.formatIqd(collectedAmount))
-      ChartLegendItem(color = remainingColor, label = "المتبقي", value = ClanFormatters.formatIqd(remainingAmount))
-      ChartLegendItem(color = trackColor, label = "المستهدف", value = ClanFormatters.formatIqd(targetAmount))
+      ChartLegendItem(
+        color = collectedColor,
+        label = "المحصل",
+        value = ClanFormatters.formatIqd(collectedAmount),
+        modifier = Modifier.weight(1f),
+      )
+      ChartLegendItem(
+        color = remainingColor,
+        label = "المتبقي",
+        value = ClanFormatters.formatIqd(remainingAmount),
+        modifier = Modifier.weight(1f),
+      )
+      ChartLegendItem(
+        color = MaterialTheme.colorScheme.outline,
+        label = "المستهدف",
+        value = ClanFormatters.formatIqd(targetAmount),
+        modifier = Modifier.weight(1f),
+      )
     }
   }
 }
@@ -279,8 +292,9 @@ private fun ChartLegendItem(
   color: Color,
   label: String,
   value: String,
+  modifier: Modifier = Modifier,
 ) {
-  Column {
+  Column(modifier = modifier) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Box(
         modifier = Modifier
@@ -293,6 +307,8 @@ private fun ChartLegendItem(
         text = label,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
     Spacer(Modifier.height(2.dp))
@@ -301,6 +317,8 @@ private fun ChartLegendItem(
       style = MaterialTheme.typography.labelMedium,
       fontWeight = FontWeight.Bold,
       color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -312,11 +330,12 @@ fun KeyValueRow(
   valueColor: Color = MaterialTheme.colorScheme.onSurface,
   showDivider: Boolean = true,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   Column(modifier = Modifier.fillMaxWidth()) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(vertical = 8.dp),
+        .padding(vertical = 10.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -331,10 +350,14 @@ fun KeyValueRow(
         style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.SemiBold,
         color = valueColor,
+        textAlign = TextAlign.End,
       )
     }
     if (showDivider) {
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      HorizontalDivider(
+        thickness = 0.75.dp,
+        color = glass.glassBorder.copy(alpha = 0.45f),
+      )
     }
   }
 }
@@ -343,13 +366,15 @@ fun KeyValueRow(
 fun MinimalPill(
   text: String,
   modifier: Modifier = Modifier,
-  containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+  containerColor: Color = LocalLiquidGlassPalette.current.glassSubtle,
   contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(999.dp),
     color = containerColor,
+    border = BorderStroke(0.7.dp, glass.specularTopRim.copy(alpha = 0.55f)),
   ) {
     Text(
       text = text,
@@ -371,7 +396,7 @@ fun PaymentStatusBadge(status: PaymentStatus, modifier: Modifier = Modifier) {
     PaymentStatus.UNPAID -> GoldSoftBg to GoldDeepText
     PaymentStatus.REFUSED -> StatusUnpaidBg to StatusUnpaidText
     PaymentStatus.EXEMPTED -> StatusExemptBg to StatusExemptText
-    PaymentStatus.NOT_INCLUDED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    PaymentStatus.NOT_INCLUDED -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurfaceVariant
   }
   MinimalPill(text = status.arabicLabel, modifier = modifier, containerColor = bg, contentColor = fg)
 }
@@ -392,6 +417,7 @@ fun SectionHeader(
   actionLabel: String? = null,
   onAction: (() -> Unit)? = null,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -410,7 +436,7 @@ fun SectionHeader(
         Text(
           text = actionLabel,
           style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
+          color = glass.accentTint,
         )
       }
     }
@@ -424,40 +450,11 @@ fun MinimalSearchField(
   placeholder: String,
   modifier: Modifier = Modifier,
 ) {
-  OutlinedTextField(
+  GlassSearchBar(
     value = value,
     onValueChange = onValueChange,
-    modifier = modifier.fillMaxWidth(),
-    placeholder = {
-      Text(
-        text = placeholder,
-        style = MaterialTheme.typography.bodyMedium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
-    },
-    leadingIcon = {
-      Icon(
-        Icons.Outlined.Search,
-        contentDescription = "بحث",
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    },
-    trailingIcon = {
-      if (value.isNotEmpty()) {
-        IconButton(onClick = { onValueChange("") }) {
-          Icon(Icons.Outlined.Close, contentDescription = "مسح")
-        }
-      }
-    },
-    singleLine = true,
-    shape = RoundedCornerShape(12.dp),
-    colors = OutlinedTextFieldDefaults.colors(
-      focusedBorderColor = MaterialTheme.colorScheme.primary,
-      unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-      focusedContainerColor = MaterialTheme.colorScheme.surface,
-      unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-    ),
+    placeholder = placeholder,
+    modifier = modifier,
   )
 }
 
@@ -470,28 +467,38 @@ fun EmptyStateView(
   onAction: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
-  DiwanCard(modifier = modifier) {
+  val glass = LocalLiquidGlassPalette.current
+  GlassCard(modifier = modifier, depth = GlassDepth.REGULAR, contentPadding = 24.dp) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(vertical = 20.dp),
+        .padding(vertical = 10.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Box(
-        modifier = Modifier
-          .size(52.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.primaryContainer),
-        contentAlignment = Alignment.Center,
+      Surface(
+        modifier = Modifier.size(68.dp),
+        shape = CircleShape,
+        color = glass.accentSoftBg,
+        border = BorderStroke(1.dp, glass.specularTopRim),
       ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = title,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(26.dp),
-        )
+        Box(contentAlignment = Alignment.Center) {
+          Surface(
+            modifier = Modifier.size(46.dp),
+            shape = CircleShape,
+            color = glass.glassElevated,
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = glass.accentTint,
+                modifier = Modifier.size(24.dp),
+              )
+            }
+          }
+        }
       }
-      Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(14.dp))
       Text(
         text = title,
         style = MaterialTheme.typography.titleMedium,
@@ -506,13 +513,11 @@ fun EmptyStateView(
         textAlign = TextAlign.Center,
       )
       if (actionLabel != null && onAction != null) {
-        Spacer(Modifier.height(16.dp))
-        Button(
+        Spacer(Modifier.height(18.dp))
+        GlassButton(
           onClick = onAction,
-          shape = RoundedCornerShape(10.dp),
-          modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .testTag("empty_state_action"),
+          tone = GlassButtonTone.PRIMARY,
+          modifier = Modifier.testTag("empty_state_action"),
         ) {
           Text(actionLabel)
         }
@@ -523,28 +528,50 @@ fun EmptyStateView(
 
 @Composable
 fun SkeletonLoadingList(count: Int = 4) {
+  val shimmer = rememberWarmShimmerBrush()
   Column(
     modifier = Modifier
       .fillMaxWidth()
       .padding(16.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    repeat(count) {
-      DiwanCard {
-        Box(
-          modifier = Modifier
-            .fillMaxWidth(0.5f)
-            .height(14.dp)
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        )
-        Spacer(Modifier.height(10.dp))
+    repeat(count) { idx ->
+      GlassCard(modifier = Modifier.staggeredEntrance(idx), depth = GlassDepth.REGULAR) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier = Modifier
+              .fillMaxWidth(0.48f)
+              .height(15.dp)
+              .clip(RoundedCornerShape(8.dp))
+              .background(shimmer),
+          )
+          Box(
+            modifier = Modifier
+              .width(56.dp)
+              .height(22.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .background(shimmer),
+          )
+        }
+        Spacer(Modifier.height(12.dp))
         Box(
           modifier = Modifier
             .fillMaxWidth(0.82f)
             .height(11.dp)
             .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.outlineVariant),
+            .background(shimmer),
+        )
+        Spacer(Modifier.height(8.dp))
+        Box(
+          modifier = Modifier
+            .fillMaxWidth(0.62f)
+            .height(10.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(shimmer),
         )
       }
     }
@@ -560,44 +587,60 @@ fun ConfirmSensitiveDialog(
   onConfirm: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  AlertDialog(
+  val glass = LocalLiquidGlassPalette.current
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
+    title = title,
     icon = {
-      Icon(
-        imageVector = Icons.Outlined.WarningAmber,
-        contentDescription = title,
-        tint = if (isDestructive) StatusUnpaidText else MaterialTheme.colorScheme.primary,
-      )
+      Surface(
+        modifier = Modifier.size(48.dp),
+        shape = CircleShape,
+        color = if (isDestructive) StatusUnpaidBg else glass.accentSoftBg,
+        border = BorderStroke(0.9.dp, glass.specularTopRim),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Outlined.WarningAmber,
+            contentDescription = title,
+            tint = if (isDestructive) StatusUnpaidText else glass.accentTint,
+            modifier = Modifier.size(23.dp),
+          )
+        }
+      }
     },
-    title = { Text(title, style = MaterialTheme.typography.titleLarge) },
-    text = { Text(message, style = MaterialTheme.typography.bodyMedium) },
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = {
           onConfirm()
           onDismiss()
         },
-        shape = RoundedCornerShape(10.dp),
-        colors = if (isDestructive) {
-          ButtonDefaults.buttonColors(containerColor = StatusUnpaidText, contentColor = Color.White)
-        } else {
-          ButtonDefaults.buttonColors()
-        },
+        tone = if (isDestructive) GlassButtonTone.DESTRUCTIVE else GlassButtonTone.PRIMARY,
         modifier = Modifier.testTag("confirm_dialog_ok"),
       ) {
         Text(confirmLabel)
       }
     },
     dismissButton = {
-      TextButton(onClick = onDismiss, modifier = Modifier.testTag("confirm_dialog_cancel")) {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier
+          .minimumInteractiveComponentSize()
+          .testTag("confirm_dialog_cancel"),
+      ) {
         Text("إلغاء")
       }
     },
-  )
+  ) {
+    Text(
+      message,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.fillMaxWidth(),
+    )
+  }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlobalSearchSheet(
   data: DiwanWorkspaceData,
@@ -607,6 +650,7 @@ fun GlobalSearchSheet(
   onOpenFamily: (String) -> Unit,
   onOpenCase: (String) -> Unit,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   var query by remember { mutableStateOf("") }
   val q = ClanFormatters.normalizeArabic(query)
 
@@ -635,40 +679,39 @@ fun GlobalSearchSheet(
     }.take(8)
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-  ) {
+  GlassBottomSheet(onDismissRequest = onDismiss) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp)
+        .padding(horizontal = 18.dp)
         .padding(bottom = 24.dp),
     ) {
       Text(
-        text = "البحث في الديوان",
+        text = "البحث الشامل في الديوان",
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
       Spacer(Modifier.height(10.dp))
-      MinimalSearchField(
+      GlassSearchBar(
         value = query,
         onValueChange = { query = it },
         placeholder = "ابحث بالاسم، الهاتف، العضوية، الفخذ أو الدية...",
         modifier = Modifier.testTag("global_search_input"),
       )
-      Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(14.dp))
       if (q.isBlank()) {
-        Text(
-          text = "اكتب كلمة البحث للانتقال السريع إلى ملف الفرد أو الفخذ أو العائلة أو الدية.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        DiwanTonalWell {
+          Text(
+            text = "اكتب كلمة البحث للانتقال السريع إلى ملف الفرد أو الفخذ أو العائلة أو الدية.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       } else if (matchedMembers.isEmpty() && matchedBranches.isEmpty() && matchedFamilies.isEmpty() && matchedCases.isEmpty()) {
         EmptyStateView(
           icon = Icons.Outlined.Search,
           title = "لا توجد نتائج مطابقة",
-          subtitle = "جرّب البحث بالاسم الأول أو رقم الهاتف أو رقم العضوية.",
+          subtitle = "جرّب البحث بالاسم الكامل أو رقم الهاتف أو رقم العضوية.",
         )
       } else {
         LazyColumn(
@@ -682,10 +725,10 @@ fun GlobalSearchSheet(
               Text(
                 "الأفراد (${matchedMembers.size})",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = glass.accentTint,
               )
             }
-            items(matchedMembers, key = { "m_${it.id}" }) { m ->
+            itemsIndexed(matchedMembers, key = { _, m -> "m_${m.id}" }) { idx, m ->
               val fam = data.familiesById[m.familyId]?.name ?: ""
               val br = data.branchesById[m.branchId]?.name ?: ""
               val phonePart = if (m.primaryPhone.isNotBlank()) " • ${m.primaryPhone}" else ""
@@ -693,6 +736,7 @@ fun GlobalSearchSheet(
                 icon = Icons.Outlined.Person,
                 title = m.fullLineageName,
                 subtitle = "${m.membershipNumber} • $br - $fam$phonePart",
+                modifier = Modifier.staggeredEntrance(idx),
                 onClick = {
                   onDismiss()
                   onOpenMember(m.id)
@@ -705,14 +749,15 @@ fun GlobalSearchSheet(
               Text(
                 "الأفخاذ (${matchedBranches.size})",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = glass.accentTint,
               )
             }
-            items(matchedBranches, key = { "b_${it.id}" }) { b ->
+            itemsIndexed(matchedBranches, key = { _, b -> "b_${b.id}" }) { idx, b ->
               SearchResultRow(
                 icon = Icons.Outlined.AccountTree,
                 title = b.name,
                 subtitle = "فخذ عشائري",
+                modifier = Modifier.staggeredEntrance(idx),
                 onClick = {
                   onDismiss()
                   onOpenBranch(b.id)
@@ -725,15 +770,16 @@ fun GlobalSearchSheet(
               Text(
                 "العوائل (${matchedFamilies.size})",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = glass.accentTint,
               )
             }
-            items(matchedFamilies, key = { "f_${it.id}" }) { f ->
+            itemsIndexed(matchedFamilies, key = { _, f -> "f_${f.id}" }) { idx, f ->
               val br = data.branchesById[f.branchId]?.name ?: ""
               SearchResultRow(
                 icon = Icons.Outlined.Diversity3,
                 title = f.name,
                 subtitle = br,
+                modifier = Modifier.staggeredEntrance(idx),
                 onClick = {
                   onDismiss()
                   onOpenFamily(f.id)
@@ -746,14 +792,15 @@ fun GlobalSearchSheet(
               Text(
                 "الديات (${matchedCases.size})",
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = glass.accentTint,
               )
             }
-            items(matchedCases, key = { "c_${it.id}" }) { c ->
+            itemsIndexed(matchedCases, key = { _, c -> "c_${c.id}" }) { idx, c ->
               SearchResultRow(
                 icon = Icons.Outlined.Gavel,
                 title = c.title,
                 subtitle = "${c.referenceNumber} • ${ClanFormatters.formatIqd(c.targetAmount)}",
+                modifier = Modifier.staggeredEntrance(idx),
                 onClick = {
                   onDismiss()
                   onOpenCase(c.id)
@@ -772,16 +819,32 @@ private fun SearchResultRow(
   icon: ImageVector,
   title: String,
   subtitle: String,
+  modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
-  DiwanCard(onClick = onClick, contentPadding = 12.dp) {
+  val glass = LocalLiquidGlassPalette.current
+  GlassCard(onClick = onClick, depth = GlassDepth.REGULAR, contentPadding = 12.dp, modifier = modifier) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Surface(
+          modifier = Modifier.size(36.dp),
+          shape = RoundedCornerShape(11.dp),
+          color = glass.accentSoftBg,
+          border = BorderStroke(0.7.dp, glass.specularTopRim),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              icon,
+              contentDescription = null,
+              tint = glass.accentTint,
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
         Spacer(Modifier.width(12.dp))
         Column {
           Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

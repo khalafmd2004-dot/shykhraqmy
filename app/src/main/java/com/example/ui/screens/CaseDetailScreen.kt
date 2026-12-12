@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,27 +25,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Gavel
-import androidx.compose.material.icons.outlined.History
-import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PersonAdd
-import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.TableChart
-import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -76,19 +66,27 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.CaseMember
 import com.example.model.CaseStatus
-import com.example.model.DiyahCase
 import com.example.model.PaymentStatus
+import com.example.ui.components.AnimatedMetricText
 import com.example.ui.components.CaseStatusBadge
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.DiwanTonalWell
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassDialog
+import com.example.ui.components.GlassInputField
+import com.example.ui.components.GlassToolbar
+import com.example.ui.components.LiquidGlassAmbientBackground
 import com.example.ui.components.MinimalPill
 import com.example.ui.components.MinimalProgressBar
 import com.example.ui.components.MinimalSearchField
-import com.example.ui.components.PaymentStatusBadge
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.MutedGold
 import com.example.ui.theme.StatusExemptBg
 import com.example.ui.theme.StatusExemptText
@@ -182,28 +180,20 @@ fun CaseDetailScreen(
     }
   }
 
-  Scaffold(
-    containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-    topBar = {
-      Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-        TopAppBar(
-          title = { Text("تفاصيل الدية", fontWeight = FontWeight.Bold) },
-          navigationIcon = {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("case_detail_back")) {
-              Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-            }
-          },
-          colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
-            navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-          ),
+  val glass = LocalLiquidGlassPalette.current
+  LiquidGlassAmbientBackground {
+    Scaffold(
+      containerColor = Color.Transparent,
+      contentWindowInsets = WindowInsets(0, 0, 0, 0),
+      topBar = {
+        GlassToolbar(
+          title = "تفاصيل الدية",
+          subtitle = diyahCase?.referenceNumber,
+          onBack = onBack,
+          backTestTag = "case_detail_back",
         )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      }
-    },
-  ) { innerPadding ->
+      },
+    ) { innerPadding ->
     if (diyahCase == null) {
       Column(modifier = Modifier.fillMaxSize().padding(innerPadding).padding(16.dp)) {
         EmptyStateView(
@@ -257,13 +247,12 @@ fun CaseDetailScreen(
     LazyColumn(
       modifier = Modifier
         .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
         .padding(innerPadding),
       contentPadding = PaddingValues(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       item {
-        DiwanCard {
+        DiwanCard(contentPadding = 18.dp, modifier = Modifier.staggeredEntrance(0)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -271,28 +260,29 @@ fun CaseDetailScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(diyahCase.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-              Spacer(Modifier.height(2.dp))
+              Spacer(Modifier.height(3.dp))
               Text(
                 "${diyahCase.referenceNumber} • ${ClanFormatters.formatTimestamp(diyahCase.createdAt)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+            Spacer(Modifier.width(8.dp))
             CaseStatusBadge(diyahCase.statusEnum)
           }
           if (!diyahCase.description.isNullOrBlank()) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(diyahCase.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
 
           if (summary.hasTargetMismatch) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(StatusPartialBg)
-                .padding(10.dp)
+                .padding(12.dp)
                 .testTag("case_target_mismatch_alert"),
               verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -320,8 +310,8 @@ fun CaseDetailScreen(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text("نسبة التحصيل", style = MaterialTheme.typography.labelMedium)
-            Text(
-              "${String.format(java.util.Locale.US, "%.1f", pct)}%",
+            AnimatedMetricText(
+              text = "${String.format(java.util.Locale.US, "%.1f", pct)}%",
               style = MaterialTheme.typography.labelLarge,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
@@ -334,41 +324,41 @@ fun CaseDetailScreen(
           )
 
           Spacer(Modifier.height(14.dp))
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryMetricCol("المبلغ الإجمالي", ClanFormatters.formatIqd(diyahCase.targetAmount), modifier = Modifier.weight(1f))
-            SummaryMetricCol("عدد الرؤوس المشمولة", "${summary.includedCount} رأس", modifier = Modifier.weight(1f))
-          }
-          Spacer(Modifier.height(10.dp))
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryMetricCol("حصة الفرد", summary.formattedPerHeadShare(), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-            SummaryMetricCol("الموزع في الحصص", ClanFormatters.formatIqd(summary.totalSharesAmount), modifier = Modifier.weight(1f))
-          }
-          Spacer(Modifier.height(10.dp))
-          Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SummaryMetricCol("إجمالي المحصل", ClanFormatters.formatIqd(summary.totalCollectedAmount), StatusPaidText, modifier = Modifier.weight(1f))
-            SummaryMetricCol("المتبقي الفعلي", ClanFormatters.formatIqd(summary.totalRemainingAmount), StatusPartialText, modifier = Modifier.weight(1f))
-          }
-          if (summary.totalExemptedAmount > 0L || summary.excludedPaidAmount > 0L || summary.exemptedPaidAmount > 0L) {
+          DiwanTonalWell(contentPadding = 14.dp) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              SummaryMetricCol("المبلغ الإجمالي", ClanFormatters.formatIqd(diyahCase.targetAmount), modifier = Modifier.weight(1f))
+              SummaryMetricCol("عدد الرؤوس المشمولة", "${summary.includedCount} رأس", modifier = Modifier.weight(1f))
+            }
             Spacer(Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-              SummaryMetricCol("المعفى", ClanFormatters.formatIqd(summary.totalExemptedAmount), StatusExemptText, modifier = Modifier.weight(1f))
-              val savedExcluded = summary.excludedPaidAmount + summary.exemptedPaidAmount
-              if (savedExcluded > 0L) {
-                SummaryMetricCol(
-                  "مدفوع سابق محفوظ",
-                  ClanFormatters.formatIqd(savedExcluded),
-                  MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.weight(1f),
-                )
-              } else {
-                Spacer(Modifier.weight(1f))
+              SummaryMetricCol("حصة الفرد", summary.formattedPerHeadShare(), color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+              SummaryMetricCol("الموزع في الحصص", ClanFormatters.formatIqd(summary.totalSharesAmount), modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              SummaryMetricCol("إجمالي المحصل", ClanFormatters.formatIqd(summary.totalCollectedAmount), StatusPaidText, modifier = Modifier.weight(1f))
+              SummaryMetricCol("المتبقي الفعلي", ClanFormatters.formatIqd(summary.totalRemainingAmount), StatusPartialText, modifier = Modifier.weight(1f))
+            }
+            if (summary.totalExemptedAmount > 0L || summary.excludedPaidAmount > 0L || summary.exemptedPaidAmount > 0L) {
+              Spacer(Modifier.height(10.dp))
+              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SummaryMetricCol("المعفى", ClanFormatters.formatIqd(summary.totalExemptedAmount), StatusExemptText, modifier = Modifier.weight(1f))
+                val savedExcluded = summary.excludedPaidAmount + summary.exemptedPaidAmount
+                if (savedExcluded > 0L) {
+                  SummaryMetricCol(
+                    "مدفوع سابق محفوظ",
+                    ClanFormatters.formatIqd(savedExcluded),
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                  )
+                } else {
+                  Spacer(Modifier.weight(1f))
+                }
               }
             }
           }
 
           Spacer(Modifier.height(12.dp))
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-          Spacer(Modifier.height(10.dp))
 
           FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -380,13 +370,13 @@ fun CaseDetailScreen(
             MinimalPill("المعفيون: ${summary.exemptedCount}", containerColor = StatusExemptBg, contentColor = StatusExemptText)
             MinimalPill(
               "غير الداخلين: ${summary.notIncludedCount}",
-              containerColor = MaterialTheme.colorScheme.surfaceVariant,
+              containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
               contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
 
           if (canManageCases) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -395,7 +385,7 @@ fun CaseDetailScreen(
                 Button(
                   onClick = { showAddMembersDialog = true },
                   enabled = !isBusy,
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(12.dp),
                   modifier = Modifier.testTag("case_add_members_button"),
                 ) {
                   Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -406,7 +396,7 @@ fun CaseDetailScreen(
                   OutlinedButton(
                     onClick = { showRecalculateConfirm = true },
                     enabled = !isBusy,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.testTag("case_recalculate_per_head_button"),
                   ) {
                     Text("إعادة التوزيع على الرؤوس")
@@ -415,7 +405,7 @@ fun CaseDetailScreen(
                 OutlinedButton(
                   onClick = { showEditCaseDialog = true },
                   enabled = !isBusy,
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(12.dp),
                   modifier = Modifier.testTag("case_edit_button"),
                 ) {
                   Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -427,7 +417,7 @@ fun CaseDetailScreen(
                 OutlinedButton(
                   onClick = { statusConfirmTarget = CaseStatus.COMPLETED },
                   enabled = !isBusy,
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(12.dp),
                 ) {
                   Text("تعيين كمكتملة")
                 }
@@ -436,7 +426,7 @@ fun CaseDetailScreen(
                 OutlinedButton(
                   onClick = { statusConfirmTarget = CaseStatus.CLOSED },
                   enabled = !isBusy,
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(12.dp),
                 ) {
                   Text("إغلاق الدية")
                 }
@@ -454,7 +444,7 @@ fun CaseDetailScreen(
                     else cancelBlockedReason = cancelCheck.blockingReason
                   },
                   enabled = !isBusy,
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(12.dp),
                   colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUnpaidText),
                   modifier = Modifier.testTag("case_cancel_button"),
                 ) {
@@ -467,7 +457,7 @@ fun CaseDetailScreen(
                 OutlinedButton(
                   onClick = { statusConfirmTarget = CaseStatus.OPEN },
                   enabled = !isBusy,
-                  shape = RoundedCornerShape(10.dp),
+                  shape = RoundedCornerShape(12.dp),
                 ) {
                   Text("إعادة فتح الدية")
                 }
@@ -483,7 +473,7 @@ fun CaseDetailScreen(
             ) {
               OutlinedButton(
                 onClick = { csvSaver.launch("${diyahCase.referenceNumber}.csv") },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(Icons.Outlined.TableChart, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -492,7 +482,7 @@ fun CaseDetailScreen(
               }
               OutlinedButton(
                 onClick = { pdfSaver.launch("${diyahCase.referenceNumber}.pdf") },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -508,7 +498,7 @@ fun CaseDetailScreen(
                     onShowMessage("تعذر تجهيز كشف الدية للطباعة.")
                   }
                 },
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f),
               ) {
                 Icon(Icons.Outlined.Print, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -521,70 +511,72 @@ fun CaseDetailScreen(
       }
 
       item {
-        SectionHeader("كشف الأشخاص (${filteredMembers.size})")
-        Spacer(Modifier.height(6.dp))
-        MinimalSearchField(
-          value = searchQuery,
-          onValueChange = { searchQuery = it },
-          placeholder = "ابحث بالاسم أو الفخذ أو العائلة...",
-          modifier = Modifier.testTag("case_member_search"),
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          CaseMemberFilter.entries.forEach { f ->
-            val cnt = when (f) {
-              CaseMemberFilter.ALL -> allCaseMembers.size
-              CaseMemberFilter.INCLUDED -> summary.includedCount
-              CaseMemberFilter.LATE -> summary.lateCount
-              CaseMemberFilter.COMPLETED -> summary.completedCount
-              CaseMemberFilter.REFUSED -> summary.refusedCount
-              CaseMemberFilter.EXEMPTED -> summary.exemptedCount
-              CaseMemberFilter.NOT_INCLUDED -> summary.notIncludedCount
-            }
-            MinimalFilterChip(
-              selected = memberFilter == f,
-              onClick = { memberFilter = f },
-              label = "${f.label} ($cnt)",
-            )
-          }
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          MinimalFilterChip(
-            selected = branchFilterId == null,
-            onClick = {
-              branchFilterId = null
-              familyFilterId = null
-            },
-            label = "كل الأفخاذ",
+        Column(modifier = Modifier.staggeredEntrance(1)) {
+          SectionHeader("كشف الأشخاص (${filteredMembers.size})")
+          Spacer(Modifier.height(6.dp))
+          MinimalSearchField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            placeholder = "ابحث بالاسم أو الفخذ أو العائلة...",
+            modifier = Modifier.testTag("case_member_search"),
           )
-          val caseBranches = allCaseMembers.map { it.branchId to it.branchName }.distinctBy { it.first }
-          caseBranches.forEach { (bId, bName) ->
+          Spacer(Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            CaseMemberFilter.entries.forEach { f ->
+              val cnt = when (f) {
+                CaseMemberFilter.ALL -> allCaseMembers.size
+                CaseMemberFilter.INCLUDED -> summary.includedCount
+                CaseMemberFilter.LATE -> summary.lateCount
+                CaseMemberFilter.COMPLETED -> summary.completedCount
+                CaseMemberFilter.REFUSED -> summary.refusedCount
+                CaseMemberFilter.EXEMPTED -> summary.exemptedCount
+                CaseMemberFilter.NOT_INCLUDED -> summary.notIncludedCount
+              }
+              MinimalFilterChip(
+                selected = memberFilter == f,
+                onClick = { memberFilter = f },
+                label = "${f.label} ($cnt)",
+              )
+            }
+          }
+          Spacer(Modifier.height(4.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             MinimalFilterChip(
-              selected = branchFilterId == bId,
+              selected = branchFilterId == null,
               onClick = {
-                branchFilterId = if (branchFilterId == bId) null else bId
+                branchFilterId = null
                 familyFilterId = null
               },
-              label = bName,
+              label = "كل الأفخاذ",
             )
-          }
-          if (branchFilterId != null) {
-            allCaseMembers.filter { it.branchId == branchFilterId }
-              .map { it.familyId to it.familyName }.distinctBy { it.first }
-              .forEach { (fId, fName) ->
-                MinimalFilterChip(
-                  selected = familyFilterId == fId,
-                  onClick = { familyFilterId = if (familyFilterId == fId) null else fId },
-                  label = fName,
-                )
-              }
+            val caseBranches = allCaseMembers.map { it.branchId to it.branchName }.distinctBy { it.first }
+            caseBranches.forEach { (bId, bName) ->
+              MinimalFilterChip(
+                selected = branchFilterId == bId,
+                onClick = {
+                  branchFilterId = if (branchFilterId == bId) null else bId
+                  familyFilterId = null
+                },
+                label = bName,
+              )
+            }
+            if (branchFilterId != null) {
+              allCaseMembers.filter { it.branchId == branchFilterId }
+                .map { it.familyId to it.familyName }.distinctBy { it.first }
+                .forEach { (fId, fName) ->
+                  MinimalFilterChip(
+                    selected = familyFilterId == fId,
+                    onClick = { familyFilterId = if (familyFilterId == fId) null else fId },
+                    label = fName,
+                  )
+                }
+            }
           }
         }
       }
@@ -599,8 +591,11 @@ fun CaseDetailScreen(
         }
       } else {
         items(visibleMembers, key = { it.id }) { cm ->
+          val adultThreshold = ClanFormatters.effectiveAdultAgeThreshold(data.settings.adultAgeThreshold)
           CaseMemberRowCard(
             cm = cm,
+            linkedMember = data.membersById[cm.memberId],
+            adultThreshold = adultThreshold,
             isCaseClosed = diyahCase.statusEnum == CaseStatus.CLOSED,
             canRecordPayments = canRecordPayments,
             canManageCases = canManageCases,
@@ -618,7 +613,7 @@ fun CaseDetailScreen(
           item {
             OutlinedButton(
               onClick = { pageLimit += 25 },
-              shape = RoundedCornerShape(10.dp),
+              shape = RoundedCornerShape(12.dp),
               modifier = Modifier.fillMaxWidth(),
             ) {
               Text("عرض المزيد (${filteredMembers.size - visibleMembers.size} متبقي)")
@@ -626,6 +621,7 @@ fun CaseDetailScreen(
           }
         }
       }
+    }
     }
   }
 
@@ -697,30 +693,17 @@ fun CaseDetailScreen(
     if (diyahCase != null) {
       var shareText by remember { mutableStateOf(cm.shareAmount.toString()) }
       val parsed = shareText.toLongOrNull() ?: -1L
-      AlertDialog(
+      GlassDialog(
         onDismissRequest = { editShareTarget = null },
-        containerColor = MaterialTheme.colorScheme.surface,
-        title = { Text("تعديل حصة ${cm.memberName}") },
-        text = {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("المدفوع حالياً: ${ClanFormatters.formatIqd(cm.paidAmount)}", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(
-              value = shareText,
-              onValueChange = { shareText = it.filter { ch -> ch.isDigit() } },
-              label = { Text("الحصة الجديدة (د.ع)") },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              singleLine = true,
-              modifier = Modifier.fillMaxWidth(),
-            )
-          }
-        },
+        title = "تعديل حصة ${cm.memberName}",
         confirmButton = {
-          Button(
+          GlassButton(
             onClick = {
               viewModel.updateCaseMemberShare(data, diyahCase, cm, parsed)
               editShareTarget = null
             },
             enabled = !isBusy && parsed >= cm.paidAmount,
+            tone = GlassButtonTone.PRIMARY,
           ) {
             Text("حفظ")
           }
@@ -728,7 +711,17 @@ fun CaseDetailScreen(
         dismissButton = {
           TextButton(onClick = { editShareTarget = null }) { Text("إلغاء") }
         },
-      )
+      ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text("المدفوع حالياً: ${ClanFormatters.formatIqd(cm.paidAmount)}", style = MaterialTheme.typography.bodySmall)
+          GlassInputField(
+            value = shareText,
+            onValueChange = { shareText = it.filter { ch -> ch.isDigit() } },
+            label = "الحصة الجديدة (د.ع)",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          )
+        }
+      }
     }
   }
 
@@ -843,278 +836,16 @@ fun CaseDetailScreen(
   }
 
   cancelBlockedReason?.let { reason ->
-    AlertDialog(
+    GlassDialog(
       onDismissRequest = { cancelBlockedReason = null },
-      containerColor = MaterialTheme.colorScheme.surface,
-      title = { Text("الدية محمية من الإلغاء") },
-      text = { Text(reason) },
+      title = "الدية محمية من الإلغاء",
       confirmButton = {
-        Button(onClick = { cancelBlockedReason = null }) { Text("حسناً") }
+        GlassButton(onClick = { cancelBlockedReason = null }, tone = GlassButtonTone.PRIMARY) {
+          Text("حسناً")
+        }
       },
-    )
-  }
-}
-
-@Composable
-private fun CaseMemberRowCard(
-  cm: CaseMember,
-  isCaseClosed: Boolean,
-  canRecordPayments: Boolean,
-  canManageCases: Boolean,
-  onOpenProfile: () -> Unit,
-  onRecordPayment: () -> Unit,
-  onViewHistory: () -> Unit,
-  onEditShare: () -> Unit,
-  onMarkRefused: () -> Unit,
-  onExempt: () -> Unit,
-  onExclude: () -> Unit,
-  onRestore: () -> Unit,
-) {
-  var menuExpanded by remember { mutableStateOf(false) }
-  val canPayStatus = cm.statusEnum == PaymentStatus.UNPAID ||
-    cm.statusEnum == PaymentStatus.PARTIAL ||
-    cm.statusEnum == PaymentStatus.REFUSED
-
-  DiwanCard(onClick = onOpenProfile, contentPadding = 14.dp, modifier = Modifier.testTag("case_member_card_${cm.id}")) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.Top,
     ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(cm.memberName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-        Text(
-          "${cm.branchName} • ${cm.familyName}",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      PaymentStatusBadge(cm.statusEnum)
-    }
-
-    when (cm.statusEnum) {
-      PaymentStatus.REFUSED -> {
-        Spacer(Modifier.height(6.dp))
-        val reason = cm.refusalReason?.ifBlank { null } ?: "مسجل كممتنع عن الدفع"
-        Text(
-          "سبب الامتناع: $reason",
-          style = MaterialTheme.typography.bodySmall,
-          color = StatusUnpaidText,
-          fontWeight = FontWeight.Medium,
-        )
-        if (!cm.refusalNotes.isNullOrBlank()) {
-          Text(
-            "ملاحظات: ${cm.refusalNotes}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-      PaymentStatus.EXEMPTED -> {
-        if (!cm.exemptionReason.isNullOrBlank() || !cm.exemptionApprovedBy.isNullOrBlank()) {
-          Spacer(Modifier.height(6.dp))
-          val reasonPart = cm.exemptionReason?.let { "سبب الإعفاء: $it" } ?: ""
-          val approverPart = cm.exemptionApprovedBy?.let { "الجهة المعتمدة: $it" } ?: ""
-          Text(
-            listOf(reasonPart, approverPart).filter { it.isNotEmpty() }.joinToString(" • "),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      }
-      PaymentStatus.NOT_INCLUDED -> {
-        Spacer(Modifier.height(6.dp))
-        Text(
-          text = cm.exclusionReason?.let { "غير مشمول بالدية • السبب: $it" } ?: "غير مشمول في هذه الدية ولا تُحتسب عليه حصة.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-      else -> Unit
-    }
-
-    Spacer(Modifier.height(10.dp))
-    if (cm.statusEnum == PaymentStatus.NOT_INCLUDED) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          "لا يُحسب ضمن عدد الرؤوس ولا في إجمالي الدية",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (cm.paidAmount > 0L) {
-          Text(
-            "مدفوع سابق محفوظ: ${ClanFormatters.formatIqd(cm.paidAmount)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = StatusPaidText,
-          )
-        }
-      }
-    } else if (cm.statusEnum == PaymentStatus.EXEMPTED) {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          "معفى ومستبعد من عدد الرؤوس ومن حسبة الدية",
-          style = MaterialTheme.typography.bodySmall,
-          color = StatusExemptText,
-        )
-        if (cm.paidAmount > 0L) {
-          Text(
-            "مدفوع سابق قبل الإعفاء: ${ClanFormatters.formatIqd(cm.paidAmount)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = StatusPaidText,
-          )
-        }
-      }
-    } else {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        Column(modifier = Modifier.weight(1f)) {
-          Text("الحصة", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(ClanFormatters.formatIqd(cm.shareAmount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-        }
-        Column(modifier = Modifier.weight(1f)) {
-          Text("المدفوع", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(ClanFormatters.formatIqd(cm.paidAmount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = StatusPaidText)
-        }
-        Column(modifier = Modifier.weight(1f)) {
-          Text("المتبقي", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Text(ClanFormatters.formatIqd(cm.remainingAmount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = StatusPartialText)
-        }
-      }
-    }
-
-    Spacer(Modifier.height(10.dp))
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      if (canRecordPayments && !isCaseClosed && canPayStatus && cm.remainingAmount > 0L) {
-        Button(
-          onClick = onRecordPayment,
-          shape = RoundedCornerShape(10.dp),
-          modifier = Modifier.testTag("record_payment_${cm.id}"),
-        ) {
-          Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(4.dp))
-          Text("تسجيل دفعة")
-        }
-      }
-      OutlinedButton(
-        onClick = onViewHistory,
-        shape = RoundedCornerShape(10.dp),
-      ) {
-        Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("الدفعات")
-      }
-      Spacer(Modifier.weight(1f))
-      if (canManageCases && !isCaseClosed) {
-        Box {
-          OutlinedButton(
-            onClick = { menuExpanded = true },
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.testTag("case_member_manage_${cm.id}"),
-          ) {
-            Icon(Icons.Outlined.MoreHoriz, contentDescription = "خيارات الحالة والحصة", modifier = Modifier.size(18.dp))
-          }
-          DropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-          ) {
-            if (cm.isIncludedInDiyah) {
-              DropdownMenuItem(
-                text = { Text("تعديل الحصة") },
-                leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
-                onClick = {
-                  menuExpanded = false
-                  onEditShare()
-                },
-              )
-            }
-            if (cm.statusEnum == PaymentStatus.UNPAID || cm.statusEnum == PaymentStatus.PARTIAL) {
-              DropdownMenuItem(
-                text = { Text("تسجيل امتناع عن الدفع", color = StatusUnpaidText) },
-                leadingIcon = { Icon(Icons.Outlined.Block, contentDescription = null, tint = StatusUnpaidText) },
-                onClick = {
-                  menuExpanded = false
-                  onMarkRefused()
-                },
-              )
-            }
-            if (cm.statusEnum in setOf(PaymentStatus.UNPAID, PaymentStatus.PARTIAL, PaymentStatus.REFUSED) && cm.remainingAmount > 0L) {
-              DropdownMenuItem(
-                text = { Text("إعفاء من الدفع") },
-                leadingIcon = { Icon(Icons.Outlined.VerifiedUser, contentDescription = null) },
-                onClick = {
-                  menuExpanded = false
-                  onExempt()
-                },
-              )
-            }
-            if (cm.statusEnum in setOf(PaymentStatus.REFUSED, PaymentStatus.EXEMPTED, PaymentStatus.NOT_INCLUDED)) {
-              DropdownMenuItem(
-                text = { Text("إعادة شمول بالدية") },
-                leadingIcon = { Icon(Icons.Outlined.Restore, contentDescription = null) },
-                onClick = {
-                  menuExpanded = false
-                  onRestore()
-                },
-              )
-            }
-            if (!cm.isExcluded) {
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-              DropdownMenuItem(
-                text = { Text("استبعاد إلى غير مشمول بالدية", color = StatusUnpaidText) },
-                leadingIcon = { Icon(Icons.Outlined.PersonRemove, contentDescription = null, tint = StatusUnpaidText) },
-                onClick = {
-                  menuExpanded = false
-                  onExclude()
-                },
-              )
-            }
-          }
-        }
-      }
+      Text(reason, style = MaterialTheme.typography.bodyMedium)
     }
   }
-}
-
-@Composable
-private fun SummaryMetricCol(
-  label: String,
-  value: String,
-  color: Color = MaterialTheme.colorScheme.onSurface,
-  modifier: Modifier = Modifier,
-) {
-  Column(modifier = modifier) {
-    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = color)
-  }
-}
-
-private fun buildCasePdfBytes(diyahCase: DiyahCase, caseMembers: List<CaseMember>): ByteArray {
-  val summary = DiyahMath.summarizeCase(diyahCase, caseMembers)
-  return ExportUtils.generatePdfReportBytes(
-    title = "كشف دية: ${diyahCase.title}",
-    subtitle = "المرجع: ${diyahCase.referenceNumber} | الحالة: ${diyahCase.statusEnum.arabicLabel} | عدد الرؤوس المشمولة: ${summary.includedCount}",
-    summaryLines = listOf(
-      "المبلغ الإجمالي: ${ClanFormatters.formatIqd(diyahCase.targetAmount)} | حصة الفرد: ${summary.formattedPerHeadShare()} | الموزع: ${ClanFormatters.formatIqd(summary.totalSharesAmount)}",
-      "المحصل: ${ClanFormatters.formatIqd(summary.totalCollectedAmount)} | المتبقي الفعلي: ${ClanFormatters.formatIqd(summary.totalRemainingAmount)} | المعفى: ${ClanFormatters.formatIqd(summary.totalExemptedAmount)}",
-      "الممتنعون: ${summary.refusedCount} | المعفيون: ${summary.exemptedCount} | غير الداخلين: ${summary.notIncludedCount}",
-    ),
-    headers = listOf("الاسم", "الفخذ", "الحصة", "المدفوع", "المتبقي", "الحالة"),
-    rows = caseMembers.map { cm ->
-      listOf(
-        cm.memberName,
-        cm.branchName,
-        ClanFormatters.formatNumber(cm.effectiveShareForTotals),
-        ClanFormatters.formatNumber(cm.paidAmount),
-        ClanFormatters.formatNumber(cm.effectiveRemainingForTotals),
-        cm.statusEnum.arabicLabel,
-      )
-    },
-  )
 }

@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,32 +19,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Contacts
-import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WorkspacePremium
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,20 +45,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.AlSheikhMotion
 import com.example.ui.components.ConfirmSensitiveDialog
 import com.example.ui.components.DiwanCard
+import com.example.ui.components.ExpandableSection
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassToolbar
+import com.example.ui.components.LiquidGlassAmbientBackground
 import com.example.ui.components.MinimalPill
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.staggeredEntrance
 import com.example.ui.theme.GoldDeepText
 import com.example.ui.theme.GoldSoftBg
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.StatusUnpaidText
 import com.example.viewmodel.DiwanWorkspaceData
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MoreScreen(
   data: DiwanWorkspaceData,
@@ -76,37 +83,69 @@ fun MoreScreen(
   onOpenSettingsBackup: () -> Unit,
   onSignOut: () -> Unit,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   val profile = data.profile
   var showSignOutConfirm by remember { mutableStateOf(false) }
   var advancedExpanded by remember { mutableStateOf(true) }
+  val displayName = profile?.displayName?.ifBlank { profile.email } ?: "الإدارة"
+  val initialChar = displayName.firstOrNull()?.toString() ?: "أ"
+  val chevronRotation by animateFloatAsState(
+    targetValue = if (advancedExpanded) 180f else 0f,
+    animationSpec = tween(AlSheikhMotion.FAST_MS, easing = FastOutSlowInEasing),
+    label = "more_advanced_chevron",
+  )
 
   val listBody: @Composable (Modifier) -> Unit = { bodyModifier ->
     LazyColumn(
-      modifier = bodyModifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background),
+      modifier = bodyModifier.fillMaxSize(),
       contentPadding = PaddingValues(16.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
-        DiwanCard {
+        DiwanCard(modifier = Modifier.staggeredEntrance(0)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = profile?.displayName?.ifBlank { profile.email } ?: "الإدارة",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-              )
-              Text(
-                text = profile?.email ?: "",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
+            Row(
+              modifier = Modifier.weight(1f),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Surface(
+                shape = CircleShape,
+                color = glass.accentSoftBg,
+                border = BorderStroke(0.9.dp, glass.accentTint.copy(alpha = 0.28f)),
+                modifier = Modifier.size(46.dp),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Text(
+                    text = initialChar,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = glass.accentTint,
+                  )
+                }
+              }
+              Spacer(Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = displayName,
+                  style = MaterialTheme.typography.titleLarge,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = profile?.email ?: "",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
             }
+            Spacer(Modifier.width(8.dp))
             MinimalPill(
               text = profile?.roleEnum?.arabicLabel ?: "",
               containerColor = if (profile?.isSheikhRole == true) GoldSoftBg else MaterialTheme.colorScheme.primaryContainer,
@@ -119,7 +158,7 @@ fun MoreScreen(
       item {
         SectionHeader(title = "التقارير والتواصل")
         Spacer(Modifier.height(6.dp))
-        DiwanCard(contentPadding = 0.dp) {
+        DiwanCard(contentPadding = 0.dp, modifier = Modifier.staggeredEntrance(1)) {
           if (profile?.effectiveCanViewReports == true) {
             MoreActionRow(
               icon = Icons.Outlined.Assessment,
@@ -128,7 +167,10 @@ fun MoreScreen(
               testTag = "more_reports_tile",
               onClick = onOpenReports,
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(
+              thickness = 0.75.dp,
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+            )
           }
           MoreActionRow(
             icon = Icons.Outlined.Contacts,
@@ -141,12 +183,12 @@ fun MoreScreen(
       }
 
       item {
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(2.dp))
         Surface(
           onClick = { advancedExpanded = !advancedExpanded },
-          shape = RoundedCornerShape(12.dp),
-          color = MaterialTheme.colorScheme.surface,
-          border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          shape = RoundedCornerShape(16.dp),
+          color = glass.glassElevated,
+          border = BorderStroke(0.85.dp, glass.specularTopRim),
           modifier = Modifier.fillMaxWidth().testTag("more_advanced_toggle"),
         ) {
           Row(
@@ -163,16 +205,17 @@ fun MoreScreen(
               color = MaterialTheme.colorScheme.onSurface,
             )
             Icon(
-              imageVector = if (advancedExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+              imageVector = Icons.Outlined.ExpandMore,
               contentDescription = if (advancedExpanded) "إخفاء" else "عرض",
               tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.rotate(chevronRotation),
             )
           }
         }
       }
 
-      if (advancedExpanded) {
-        item {
+      item {
+        ExpandableSection(expanded = advancedExpanded) {
           DiwanCard(contentPadding = 0.dp) {
             MoreActionRow(
               icon = Icons.Outlined.History,
@@ -181,7 +224,10 @@ fun MoreScreen(
               testTag = "more_audit_tile",
               onClick = onOpenAuditLogs,
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(
+              thickness = 0.75.dp,
+              color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+            )
             if (profile?.isSheikhRole == true) {
               MoreActionRow(
                 icon = Icons.Outlined.AdminPanelSettings,
@@ -190,7 +236,10 @@ fun MoreScreen(
                 testTag = "more_team_tile",
                 onClick = onOpenTeamManagement,
               )
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+              )
             }
             if (data.isPlatformOwner) {
               MoreActionRow(
@@ -200,7 +249,10 @@ fun MoreScreen(
                 testTag = "more_platform_sheikhs_tile",
                 onClick = onOpenPlatformSheikhs,
               )
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+              )
               MoreActionRow(
                 icon = Icons.Outlined.SystemUpdate,
                 title = "تحديثات وإصدارات التطبيق (خاص بك)",
@@ -208,7 +260,10 @@ fun MoreScreen(
                 testTag = "more_app_updates_tile",
                 onClick = onOpenAppUpdates,
               )
-              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              HorizontalDivider(
+                thickness = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+              )
             }
             MoreActionRow(
               icon = Icons.Outlined.Settings,
@@ -223,10 +278,9 @@ fun MoreScreen(
 
       item {
         Spacer(Modifier.height(6.dp))
-        OutlinedButton(
+        GlassButton(
           onClick = { showSignOutConfirm = true },
-          shape = RoundedCornerShape(10.dp),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUnpaidText),
+          tone = GlassButtonTone.DESTRUCTIVE,
           modifier = Modifier
             .fillMaxWidth()
             .testTag("more_sign_out_button"),
@@ -240,29 +294,20 @@ fun MoreScreen(
   }
 
   if (showTopBar) {
-    Scaffold(
-      containerColor = MaterialTheme.colorScheme.background,
-      contentWindowInsets = WindowInsets(0, 0, 0, 0),
-      topBar = {
-        Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-          TopAppBar(
-            title = { Text("الإدارة والحساب", fontWeight = FontWeight.Bold) },
-            navigationIcon = {
-              IconButton(onClick = onBack, modifier = Modifier.testTag("more_back")) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "رجوع")
-              }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-              containerColor = MaterialTheme.colorScheme.surface,
-              titleContentColor = MaterialTheme.colorScheme.onSurface,
-              navigationIconContentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+    LiquidGlassAmbientBackground {
+      Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+          GlassToolbar(
+            title = "الإدارة والحساب",
+            onBack = onBack,
+            backTestTag = "more_back",
           )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-      },
-    ) { innerPadding ->
-      listBody(Modifier.padding(innerPadding))
+        },
+      ) { innerPadding ->
+        listBody(Modifier.padding(innerPadding))
+      }
     }
   } else {
     listBody(Modifier)
@@ -301,15 +346,17 @@ private fun MoreActionRow(
       modifier = Modifier.weight(1f),
       verticalAlignment = Alignment.CenterVertically,
     ) {
+      val glass = LocalLiquidGlassPalette.current
       Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(12.dp),
+        color = glass.accentSoftBg,
+        border = BorderStroke(0.75.dp, glass.accentTint.copy(alpha = 0.22f)),
         modifier = Modifier.size(40.dp),
       ) {
         Icon(
           imageVector = icon,
           contentDescription = title,
-          tint = MaterialTheme.colorScheme.primary,
+          tint = glass.accentTint,
           modifier = Modifier.padding(9.dp),
         )
       }

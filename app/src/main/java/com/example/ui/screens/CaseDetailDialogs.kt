@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,31 +11,24 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,12 +48,20 @@ import com.example.data.DiwanRepository
 import com.example.model.CaseMember
 import com.example.model.DiyahCase
 import com.example.model.Member
-import com.example.model.MemberStatus
 import com.example.model.Payment
 import com.example.model.PaymentType
-import com.example.ui.components.DiwanCard
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.GlassBottomSheet
+import com.example.ui.components.GlassButton
+import com.example.ui.components.GlassButtonTone
+import com.example.ui.components.GlassCard
+import com.example.ui.components.GlassDepth
+import com.example.ui.components.GlassDialog
+import com.example.ui.components.GlassInputField
+import com.example.ui.components.GlassToolbar
+import com.example.ui.components.LiquidGlassAmbientBackground
 import com.example.ui.components.ParticipantSelectorPanel
+import com.example.ui.theme.LocalLiquidGlassPalette
 import com.example.ui.theme.StatusPaidText
 import com.example.ui.theme.StatusPartialText
 import com.example.ui.theme.StatusUnpaidText
@@ -81,58 +85,14 @@ internal fun RecordPaymentDialog(
   val amount = amountText.toLongOrNull() ?: 0L
   val valid = amount > 0L && amount <= caseMember.remainingAmount && receiver.trim().isNotEmpty()
 
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("تسجيل دفعة — ${caseMember.memberName}") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          "المتبقي المستحق: ${ClanFormatters.formatIqd(caseMember.remainingAmount)}",
-          style = MaterialTheme.typography.labelLarge,
-          color = StatusPartialText,
-        )
-        OutlinedTextField(
-          value = amountText,
-          onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
-          label = { Text("المبلغ المدفوع (د.ع) *") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-          supportingText = {
-            if (amount > caseMember.remainingAmount) {
-              Text("المبلغ يتجاوز المتبقي المستحق!", color = StatusUnpaidText)
-            } else if (amount > 0L) {
-              Text(ClanFormatters.formatIqd(amount))
-            }
-          },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("payment_amount_input"),
-        )
-        OutlinedTextField(
-          value = receiver,
-          onValueChange = { receiver = it },
-          label = { Text("اسم مستلم المبلغ *") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-          value = receipt,
-          onValueChange = { receipt = it },
-          label = { Text("رقم الإيصال (اختياري)") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-        OutlinedTextField(
-          value = notes,
-          onValueChange = { notes = it },
-          label = { Text("ملاحظات (اختياري)") },
-          modifier = Modifier.fillMaxWidth(),
-        )
-      }
-    },
+    title = "تسجيل دفعة — ${caseMember.memberName}",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onSave(amount, receiver, receipt.ifBlank { null }, notes.ifBlank { null }) },
         enabled = valid && !isBusy,
+        tone = GlassButtonTone.PRIMARY,
         modifier = Modifier.testTag("payment_save_button"),
       ) {
         Text("حفظ الدفعة")
@@ -141,10 +101,53 @@ internal fun RecordPaymentDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("إلغاء") }
     },
-  )
+  ) {
+    Column(
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      GlassCard(depth = GlassDepth.SUBTLE, contentPadding = 12.dp) {
+        Text(
+          "المتبقي المستحق: ${ClanFormatters.formatIqd(caseMember.remainingAmount)}",
+          style = MaterialTheme.typography.labelLarge,
+          color = StatusPartialText,
+        )
+      }
+      GlassInputField(
+        value = amountText,
+        onValueChange = { amountText = it.filter { ch -> ch.isDigit() } },
+        label = "المبلغ المدفوع (د.ع) *",
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        supportingText = {
+          if (amount > caseMember.remainingAmount) {
+            Text("المبلغ يتجاوز المتبقي المستحق!", color = StatusUnpaidText)
+          } else if (amount > 0L) {
+            Text(ClanFormatters.formatIqd(amount))
+          }
+        },
+        modifier = Modifier.testTag("payment_amount_input"),
+      )
+      GlassInputField(
+        value = receiver,
+        onValueChange = { receiver = it },
+        label = "اسم مستلم المبلغ *",
+      )
+      GlassInputField(
+        value = receipt,
+        onValueChange = { receipt = it },
+        label = "رقم الإيصال (اختياري)",
+      )
+      GlassInputField(
+        value = notes,
+        onValueChange = { notes = it },
+        label = "ملاحظات (اختياري)",
+      )
+    }
+  }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PaymentHistorySheet(
   caseMember: CaseMember,
@@ -156,15 +159,11 @@ internal fun PaymentHistorySheet(
 ) {
   var reversingTarget by remember { mutableStateOf<Payment?>(null) }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    containerColor = MaterialTheme.colorScheme.surface,
-  ) {
+  GlassBottomSheet(onDismissRequest = onDismiss) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 16.dp)
+        .padding(horizontal = 18.dp)
         .padding(bottom = 24.dp),
     ) {
       Text(
@@ -172,12 +171,13 @@ internal fun PaymentHistorySheet(
         style = MaterialTheme.typography.titleLarge,
         fontWeight = FontWeight.Bold,
       )
+      Spacer(Modifier.height(4.dp))
       Text(
         "الحصة: ${ClanFormatters.formatIqd(caseMember.shareAmount)} • المدفوع: ${ClanFormatters.formatIqd(caseMember.paidAmount)}",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
-      Spacer(Modifier.height(12.dp))
+      Spacer(Modifier.height(14.dp))
       if (payments.isEmpty()) {
         EmptyStateView(
           icon = Icons.Outlined.Payments,
@@ -191,7 +191,7 @@ internal fun PaymentHistorySheet(
         ) {
           items(payments, key = { it.id }) { p ->
             val isAlreadyReversed = reversedIds.contains(p.id)
-            DiwanCard(contentPadding = 12.dp) {
+            GlassCard(depth = GlassDepth.REGULAR, contentPadding = 12.dp) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -241,29 +241,17 @@ internal fun PaymentHistorySheet(
 
   reversingTarget?.let { p ->
     var reason by remember { mutableStateOf("") }
-    AlertDialog(
+    GlassDialog(
       onDismissRequest = { reversingTarget = null },
-      containerColor = MaterialTheme.colorScheme.surface,
-      title = { Text("تأكيد عكس الدفعة") },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Text("سيتم إنشاء قيد عكسي موثق بمبلغ ${ClanFormatters.formatIqd(-p.amount)} وتحديث الرصيد تلقائياً دون حذف السجل الأصلي.")
-          OutlinedTextField(
-            value = reason,
-            onValueChange = { reason = it },
-            label = { Text("سبب العكس / التصحيح *") },
-            modifier = Modifier.fillMaxWidth(),
-          )
-        }
-      },
+      title = "تأكيد عكس الدفعة",
       confirmButton = {
-        Button(
+        GlassButton(
           onClick = {
             onReversePayment(p, reason)
             reversingTarget = null
           },
           enabled = reason.trim().isNotEmpty(),
-          colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
+          tone = GlassButtonTone.DESTRUCTIVE,
         ) {
           Text("تأكيد العكس")
         }
@@ -271,7 +259,17 @@ internal fun PaymentHistorySheet(
       dismissButton = {
         TextButton(onClick = { reversingTarget = null }) { Text("إلغاء") }
       },
-    )
+    ) {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("سيتم إنشاء قيد عكسي موثق بمبلغ ${ClanFormatters.formatIqd(-p.amount)} وتحديث الرصيد تلقائياً دون حذف السجل الأصلي.")
+        GlassInputField(
+          value = reason,
+          onValueChange = { reason = it },
+          label = "سبب العكس / التصحيح *",
+          singleLine = false,
+        )
+      }
+    }
   }
 }
 
@@ -284,36 +282,14 @@ internal fun RefuseMemberDialog(
 ) {
   var reason by remember { mutableStateOf(caseMember.refusalReason.orEmpty()) }
   var notes by remember { mutableStateOf(caseMember.refusalNotes.orEmpty()) }
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("تسجيل امتناع عن الدفع") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          "تبقى حصة «${caseMember.memberName}» (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) ضمن عدد الرؤوس والمبالغ المتبقية غير المحصلة.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-          value = reason,
-          onValueChange = { reason = it },
-          label = { Text("سبب الامتناع *") },
-          modifier = Modifier.fillMaxWidth().testTag("refusal_reason_input"),
-        )
-        OutlinedTextField(
-          value = notes,
-          onValueChange = { notes = it },
-          label = { Text("ملاحظات إدارية (اختياري)") },
-          modifier = Modifier.fillMaxWidth(),
-        )
-      }
-    },
+    title = "تسجيل امتناع عن الدفع",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onConfirm(reason.trim(), notes.trim().ifBlank { null }) },
         enabled = !isBusy && reason.trim().length >= 2,
-        colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
+        tone = GlassButtonTone.DESTRUCTIVE,
         modifier = Modifier.testTag("refusal_confirm_button"),
       ) {
         Text("حفظ الامتناع")
@@ -322,7 +298,33 @@ internal fun RefuseMemberDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("إلغاء") }
     },
-  )
+  ) {
+    Column(
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        "تبقى حصة «${caseMember.memberName}» (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) ضمن عدد الرؤوس والمبالغ المتبقية غير المحصلة.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      GlassInputField(
+        value = reason,
+        onValueChange = { reason = it },
+        label = "سبب الامتناع *",
+        singleLine = false,
+        modifier = Modifier.testTag("refusal_reason_input"),
+      )
+      GlassInputField(
+        value = notes,
+        onValueChange = { notes = it },
+        label = "ملاحظات إدارية (اختياري)",
+        singleLine = false,
+      )
+    }
+  }
 }
 
 @Composable
@@ -335,36 +337,14 @@ internal fun ExemptMemberDialog(
 ) {
   var reason by remember { mutableStateOf("") }
   var approvedBy by remember { mutableStateOf(defaultApprover) }
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("إعفاء من الدفع — ${caseMember.memberName}") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          "سيُستبعد الفرد من عدد الرؤوس ومن حسبة الدية ويُصفر المتبقي (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) مع حفظ سجل المدفوعات السابقة وتوثيق القرار.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-          value = reason,
-          onValueChange = { reason = it },
-          label = { Text("سبب الإعفاء *") },
-          modifier = Modifier.fillMaxWidth().testTag("exempt_reason_input"),
-        )
-        OutlinedTextField(
-          value = approvedBy,
-          onValueChange = { approvedBy = it },
-          label = { Text("الجهة المعتمدة *") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("exempt_approver_input"),
-        )
-      }
-    },
+    title = "إعفاء من الدفع — ${caseMember.memberName}",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onConfirm(reason.trim(), approvedBy.trim()) },
         enabled = !isBusy && reason.trim().length >= 2 && approvedBy.trim().length >= 2,
+        tone = GlassButtonTone.PRIMARY,
         modifier = Modifier.testTag("exempt_confirm_button"),
       ) {
         Text("اعتماد الإعفاء")
@@ -373,7 +353,33 @@ internal fun ExemptMemberDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("إلغاء") }
     },
-  )
+  ) {
+    Column(
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        "سيُستبعد الفرد من عدد الرؤوس ومن حسبة الدية ويُصفر المتبقي (${ClanFormatters.formatIqd(caseMember.remainingAmount)}) مع حفظ سجل المدفوعات السابقة وتوثيق القرار.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      GlassInputField(
+        value = reason,
+        onValueChange = { reason = it },
+        label = "سبب الإعفاء *",
+        singleLine = false,
+        modifier = Modifier.testTag("exempt_reason_input"),
+      )
+      GlassInputField(
+        value = approvedBy,
+        onValueChange = { approvedBy = it },
+        label = "الجهة المعتمدة *",
+        modifier = Modifier.testTag("exempt_approver_input"),
+      )
+    }
+  }
 }
 
 @Composable
@@ -384,34 +390,14 @@ internal fun ExcludeMemberDialog(
   onConfirm: (String) -> Unit,
 ) {
   var reason by remember { mutableStateOf("") }
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("استبعاد إلى «غير مشمول بالدية»") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          if (caseMember.paidAmount > 0L) {
-            "سيُستبعد «${caseMember.memberName}» من عدد الرؤوس وإجمالي الدية، وتبقى مدفوعاته السابقة (${ClanFormatters.formatIqd(caseMember.paidAmount)}) محفوظة في السجل."
-          } else {
-            "سيُصنّف «${caseMember.memberName}» كغير مشمول بالدية ولن يُحسب ضمن عدد الرؤوس أو إجمالي هذه الدية."
-          },
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-          value = reason,
-          onValueChange = { reason = it },
-          label = { Text("سبب الاستبعاد (اختياري)") },
-          modifier = Modifier.fillMaxWidth().testTag("exclude_reason_input"),
-        )
-      }
-    },
+    title = "استبعاد إلى «غير مشمول بالدية»",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onConfirm(reason.trim().ifBlank { "استبعاد إداري" }) },
         enabled = !isBusy,
-        colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
+        tone = GlassButtonTone.DESTRUCTIVE,
         modifier = Modifier.testTag("exclude_confirm_button"),
       ) {
         Text("تأكيد الاستبعاد")
@@ -420,7 +406,26 @@ internal fun ExcludeMemberDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("إلغاء") }
     },
-  )
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text(
+        if (caseMember.paidAmount > 0L) {
+          "سيُستبعد «${caseMember.memberName}» من عدد الرؤوس وإجمالي الدية، وتبقى مدفوعاته السابقة (${ClanFormatters.formatIqd(caseMember.paidAmount)}) محفوظة في السجل."
+        } else {
+          "سيُصنّف «${caseMember.memberName}» كغير مشمول بالدية ولن يُحسب ضمن عدد الرؤوس أو إجمالي هذه الدية."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      GlassInputField(
+        value = reason,
+        onValueChange = { reason = it },
+        label = "سبب الاستبعاد (اختياري)",
+        singleLine = false,
+        modifier = Modifier.testTag("exclude_reason_input"),
+      )
+    }
+  }
 }
 
 @Composable
@@ -432,31 +437,14 @@ internal fun RestoreMemberDialog(
 ) {
   var shareText by remember { mutableStateOf(caseMember.shareAmount.coerceAtLeast(caseMember.paidAmount).toString()) }
   val parsed = shareText.toLongOrNull() ?: -1L
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("إعادة شمول بالدية — ${caseMember.memberName}") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          "سيتم تصنيف الفرد كرأس مشمول بالدية مجدداً. المدفوع سابقاً: ${ClanFormatters.formatIqd(caseMember.paidAmount)}.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-          value = shareText,
-          onValueChange = { shareText = it.filter { ch -> ch.isDigit() } },
-          label = { Text("الحصة المطلوبة (د.ع)") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
-      }
-    },
+    title = "إعادة شمول بالدية — ${caseMember.memberName}",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onConfirm(parsed) },
         enabled = !isBusy && parsed >= caseMember.paidAmount,
+        tone = GlassButtonTone.PRIMARY,
       ) {
         Text("إعادة الشمول")
       }
@@ -464,10 +452,23 @@ internal fun RestoreMemberDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("إلغاء") }
     },
-  )
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text(
+        "سيتم تصنيف الفرد كرأس مشمول بالدية مجدداً. المدفوع سابقاً: ${ClanFormatters.formatIqd(caseMember.paidAmount)}.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      GlassInputField(
+        value = shareText,
+        onValueChange = { shareText = it.filter { ch -> ch.isDigit() } },
+        label = "الحصة المطلوبة (د.ع)",
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+      )
+    }
+  }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddCaseMembersDialog(
   data: DiwanWorkspaceData,
@@ -478,6 +479,7 @@ internal fun AddCaseMembersDialog(
   onDismiss: () -> Unit,
   onConfirmAdd: (List<DiwanRepository.MemberShareDraft>, String) -> Unit,
 ) {
+  val glass = LocalLiquidGlassPalette.current
   val currentlyIncludedIds = remember(existingCaseMembers) {
     existingCaseMembers.filter { !it.isExcluded }.map { it.memberId }.toSet()
   }
@@ -493,11 +495,12 @@ internal fun AddCaseMembersDialog(
   val branchNamesById = remember(data.branches) { data.branches.associate { it.id to it.name } }
   val familyNamesById = remember(data.families) { data.families.associate { it.id to it.name } }
 
+  val adultThreshold = ClanFormatters.effectiveAdultAgeThreshold(data.settings.adultAgeThreshold)
   val initialShare = if (currentCountedHeads > 0) diyahCase.targetAmount / currentCountedHeads.toLong() else 0L
   var selection by remember { mutableStateOf(DiyahParticipantSelection()) }
   var uniformShareText by remember { mutableStateOf(if (initialShare > 0L) initialShare.toString() else "") }
-  val resolved = remember(eligibleMembers, selection) {
-    selection.resolveIncludedMembers(eligibleMembers)
+  val resolved = remember(eligibleMembers, selection, adultThreshold) {
+    selection.resolveIncludedMembers(eligibleMembers, adultThreshold)
   }
   val shareLong = uniformShareText.filter { it.isDigit() }.toLongOrNull() ?: 0L
   val projectedHeads = currentCountedHeads + resolved.size
@@ -507,103 +510,111 @@ internal fun AddCaseMembersDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
-    Scaffold(
-      modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f).padding(12.dp),
-      containerColor = MaterialTheme.colorScheme.background,
-      contentWindowInsets = WindowInsets(0, 0, 0, 0),
-      topBar = {
-        Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-          TopAppBar(
-            title = { Text("إضافة مشمولين للدية", fontWeight = FontWeight.Bold) },
-            navigationIcon = {
-              IconButton(onClick = onDismiss) {
-                Icon(Icons.Outlined.Close, contentDescription = "إغلاق")
-              }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-              containerColor = MaterialTheme.colorScheme.surface,
-              titleContentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-          )
-          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-      },
-    ) { innerPadding ->
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(innerPadding),
-      ) {
-        ParticipantSelectorPanel(
-          eligibleMembers = eligibleMembers,
-          branches = activeBranches,
-          families = activeFamilies,
-          branchesById = data.branchesById,
-          familiesById = data.familiesById,
-          selection = selection,
-          onSelectionChange = { selection = it },
-          modifier = Modifier.weight(1f),
-        )
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Column(
-          modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-          ) {
-            OutlinedTextField(
-              value = uniformShareText,
-              onValueChange = { uniformShareText = it.filter { ch -> ch.isDigit() } },
-              label = { Text("حصة كل رأس مضاف (د.ع)") },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-              supportingText = {
-                if (shareLong > 0L) Text(ClanFormatters.formatIqd(shareLong))
-              },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("add_case_members_share_input"),
-            )
-            if (suggestedPerHeadAfterAdd > 0L) {
-              TextButton(onClick = { uniformShareText = suggestedPerHeadAfterAdd.toString() }) {
-                Text("على الرؤوس ($projectedHeads)")
-              }
-            }
-          }
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            OutlinedButton(
-              onClick = onDismiss,
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.weight(1f).height(48.dp),
-            ) {
-              Text("إلغاء")
-            }
-            Button(
-              onClick = {
-                val drafts = resolved.map { m ->
-                  val minPaid = paidByMemberId[m.id] ?: 0L
-                  DiwanRepository.MemberShareDraft(
-                    member = m,
-                    branchName = branchNamesById[m.branchId] ?: "فخذ",
-                    familyName = familyNamesById[m.familyId] ?: "عائلة",
-                    shareAmount = maxOf(shareLong, minPaid),
-                  )
+    Surface(
+      modifier = Modifier
+        .fillMaxWidth()
+        .fillMaxHeight(0.92f)
+        .padding(12.dp)
+        .clip(RoundedCornerShape(26.dp)),
+      shape = RoundedCornerShape(26.dp),
+      border = BorderStroke(1.dp, glass.specularTopRim),
+      color = Color.Transparent,
+    ) {
+      LiquidGlassAmbientBackground {
+        Scaffold(
+          containerColor = Color.Transparent,
+          contentWindowInsets = WindowInsets(0, 0, 0, 0),
+          topBar = {
+            GlassToolbar(
+              title = "إضافة مشمولين للدية",
+              actions = {
+                IconButton(onClick = onDismiss) {
+                  Icon(Icons.Outlined.Close, contentDescription = "إغلاق")
                 }
-                val summary = selection.activeMethodsSummary(branchNamesById, familyNamesById)
-                onConfirmAdd(drafts, summary)
               },
-              enabled = !isBusy && resolved.isNotEmpty(),
-              shape = RoundedCornerShape(10.dp),
-              modifier = Modifier.weight(2f).height(48.dp).testTag("add_case_members_confirm"),
+            )
+          },
+        ) { innerPadding ->
+          Column(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(innerPadding),
+          ) {
+            ParticipantSelectorPanel(
+              eligibleMembers = eligibleMembers,
+              branches = activeBranches,
+              families = activeFamilies,
+              branchesById = data.branchesById,
+              familiesById = data.familiesById,
+              selection = selection,
+              onSelectionChange = { selection = it },
+              adultThreshold = adultThreshold,
+              modifier = Modifier.weight(1f),
+            )
+            HorizontalDivider(
+              thickness = 0.75.dp,
+              color = glass.specularBottomRim,
+            )
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .background(glass.glassElevated)
+                .padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-              Text("إضافة (${resolved.size}) رأس")
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                GlassInputField(
+                  value = uniformShareText,
+                  onValueChange = { uniformShareText = it.filter { ch -> ch.isDigit() } },
+                  label = "حصة كل رأس مضاف (د.ع)",
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                  supportingText = {
+                    if (shareLong > 0L) Text(ClanFormatters.formatIqd(shareLong))
+                  },
+                  modifier = Modifier.weight(1f).testTag("add_case_members_share_input"),
+                )
+                if (suggestedPerHeadAfterAdd > 0L) {
+                  TextButton(onClick = { uniformShareText = suggestedPerHeadAfterAdd.toString() }) {
+                    Text("على الرؤوس ($projectedHeads)")
+                  }
+                }
+              }
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                GlassButton(
+                  onClick = onDismiss,
+                  tone = GlassButtonTone.OUTLINED,
+                  modifier = Modifier.weight(1f),
+                ) {
+                  Text("إلغاء")
+                }
+                GlassButton(
+                  onClick = {
+                    val drafts = resolved.map { m ->
+                      val minPaid = paidByMemberId[m.id] ?: 0L
+                      DiwanRepository.MemberShareDraft(
+                        member = m,
+                        branchName = branchNamesById[m.branchId] ?: "فخذ",
+                        familyName = familyNamesById[m.familyId] ?: "عائلة",
+                        shareAmount = maxOf(shareLong, minPaid),
+                      )
+                    }
+                    val summary = selection.activeMethodsSummary(branchNamesById, familyNamesById)
+                    onConfirmAdd(drafts, summary)
+                  },
+                  enabled = !isBusy && resolved.isNotEmpty(),
+                  tone = GlassButtonTone.PRIMARY,
+                  modifier = Modifier.weight(2f).testTag("add_case_members_confirm"),
+                ) {
+                  Text("إضافة (${resolved.size}) رأس")
+                }
+              }
             }
           }
         }
@@ -626,43 +637,14 @@ internal fun EditCaseDialog(
   val targetAmount = targetText.filter { it.isDigit() }.toLongOrNull() ?: 0L
   val valid = title.trim().length >= 2 && targetAmount > 0L
 
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("تعديل بيانات الدية") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-          value = title,
-          onValueChange = { title = it },
-          label = { Text("اسم الدية أو القضية *") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("edit_case_title_input"),
-        )
-        OutlinedTextField(
-          value = targetText,
-          onValueChange = { targetText = it.filter { ch -> ch.isDigit() } },
-          label = { Text("المبلغ المستهدف (د.ع) *") },
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-          supportingText = {
-            if (targetAmount > 0L) Text(ClanFormatters.formatIqd(targetAmount))
-          },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth().testTag("edit_case_target_input"),
-        )
-        OutlinedTextField(
-          value = description,
-          onValueChange = { description = it },
-          label = { Text("الوصف (اختياري — اتركه فارغاً للمسح)") },
-          minLines = 2,
-          modifier = Modifier.fillMaxWidth().testTag("edit_case_description_input"),
-        )
-      }
-    },
+    title = "تعديل بيانات الدية",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onSave(title.trim(), description.trim().ifBlank { null }, targetAmount) },
         enabled = !isBusy && valid,
+        tone = GlassButtonTone.PRIMARY,
         modifier = Modifier.testTag("edit_case_save_button"),
       ) {
         Text("حفظ التعديلات")
@@ -671,7 +653,39 @@ internal fun EditCaseDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("إلغاء") }
     },
-  )
+  ) {
+    Column(
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      GlassInputField(
+        value = title,
+        onValueChange = { title = it },
+        label = "اسم الدية أو القضية *",
+        modifier = Modifier.testTag("edit_case_title_input"),
+      )
+      GlassInputField(
+        value = targetText,
+        onValueChange = { targetText = it.filter { ch -> ch.isDigit() } },
+        label = "المبلغ المستهدف (د.ع) *",
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        supportingText = {
+          if (targetAmount > 0L) Text(ClanFormatters.formatIqd(targetAmount))
+        },
+        modifier = Modifier.testTag("edit_case_target_input"),
+      )
+      GlassInputField(
+        value = description,
+        onValueChange = { description = it },
+        label = "الوصف (اختياري — اتركه فارغاً للمسح)",
+        singleLine = false,
+        minLines = 2,
+        modifier = Modifier.testTag("edit_case_description_input"),
+      )
+    }
+  }
 }
 
 @Composable
@@ -685,31 +699,14 @@ internal fun CancelCaseDialog(
   var reason by remember { mutableStateOf("") }
   val valid = reason.trim().length >= 3
 
-  AlertDialog(
+  GlassDialog(
     onDismissRequest = onDismiss,
-    containerColor = MaterialTheme.colorScheme.surface,
-    title = { Text("تأكيد إلغاء الدية") },
-    text = {
-      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-          "سيتم إلغاء الدية «${diyahCase.title}» (${diyahCase.referenceNumber}) وحذف $includedCount سجل حصة مرتبط بها لعدم وجود أي تحصيلات مالية، مع توثيق السبب في سجل التدقيق.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-          value = reason,
-          onValueChange = { reason = it },
-          label = { Text("سبب الإلغاء *") },
-          minLines = 2,
-          modifier = Modifier.fillMaxWidth().testTag("cancel_case_reason_input"),
-        )
-      }
-    },
+    title = "تأكيد إلغاء الدية",
     confirmButton = {
-      Button(
+      GlassButton(
         onClick = { onConfirmCancel(reason.trim()) },
         enabled = !isBusy && valid,
-        colors = ButtonDefaults.buttonColors(containerColor = StatusUnpaidText),
+        tone = GlassButtonTone.DESTRUCTIVE,
         modifier = Modifier.testTag("cancel_case_confirm_button"),
       ) {
         Text("تأكيد الإلغاء")
@@ -718,6 +715,26 @@ internal fun CancelCaseDialog(
     dismissButton = {
       TextButton(onClick = onDismiss) { Text("تراجع") }
     },
-  )
+  ) {
+    Column(
+      modifier = Modifier
+        .weight(1f, fill = false)
+        .verticalScroll(rememberScrollState()),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        "سيتم إلغاء الدية «${diyahCase.title}» (${diyahCase.referenceNumber}) وحذف $includedCount سجل حصة مرتبط بها لعدم وجود أي تحصيلات مالية، مع توثيق السبب في سجل التدقيق.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      GlassInputField(
+        value = reason,
+        onValueChange = { reason = it },
+        label = "سبب الإلغاء *",
+        singleLine = false,
+        minLines = 2,
+        modifier = Modifier.testTag("cancel_case_reason_input"),
+      )
+    }
+  }
 }
-

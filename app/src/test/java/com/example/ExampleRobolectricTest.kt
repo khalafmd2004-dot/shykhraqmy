@@ -144,12 +144,13 @@ class ExampleRobolectricTest {
 
   @Test
   fun `participant selection combines all modes without duplicates and supports manual exclusion`() {
+    val adultBirth = 631152000000L // 1990
     val members = listOf(
-      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "أحمد", status = MemberStatus.ACTIVE.name),
-      Member(id = "m2", branchId = "b1", familyId = "f2", fullName = "باسم", status = MemberStatus.ACTIVE.name),
-      Member(id = "m3", branchId = "b2", familyId = "f3", fullName = "جاسم", status = MemberStatus.ACTIVE.name),
-      Member(id = "m4", branchId = "b2", familyId = "f4", fullName = "حيدر", status = MemberStatus.ACTIVE.name),
-      Member(id = "m5", branchId = "b2", familyId = "f4", fullName = "خالد", status = MemberStatus.ARCHIVED.name),
+      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "أحمد", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m2", branchId = "b1", familyId = "f2", fullName = "باسم", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m3", branchId = "b2", familyId = "f3", fullName = "جاسم", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m4", branchId = "b2", familyId = "f4", fullName = "حيدر", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m5", branchId = "b2", familyId = "f4", fullName = "خالد", birthDateMillis = adultBirth, status = MemberStatus.ARCHIVED.name),
     )
 
     // Combine branch b1 (m1,m2) + family f3 (m3) + overlapping individual m1 & m3 + exclude m2
@@ -213,9 +214,10 @@ class ExampleRobolectricTest {
   fun `participant selector panel toggles select-all and shows final count`() {
     val branches = listOf(Branch(id = "b1", name = "فخذ البو سالم"))
     val families = listOf(Family(id = "f1", branchId = "b1", name = "عائلة جاسم"))
+    val adultBirth = 631152000000L // 1990
     val members = listOf(
-      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "علي", fatherName = "حسن", grandFatherName = "جاسم", status = MemberStatus.ACTIVE.name),
-      Member(id = "m2", branchId = "b1", familyId = "f1", fullName = "محمد", fatherName = "علي", grandFatherName = "جاسم", status = MemberStatus.ACTIVE.name),
+      Member(id = "m1", branchId = "b1", familyId = "f1", fullName = "علي", fatherName = "حسن", grandFatherName = "جاسم", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
+      Member(id = "m2", branchId = "b1", familyId = "f1", fullName = "محمد", fatherName = "علي", grandFatherName = "جاسم", birthDateMillis = adultBirth, status = MemberStatus.ACTIVE.name),
     )
 
     composeRule.setContent {
@@ -587,32 +589,46 @@ class ExampleRobolectricTest {
         set(java.util.Calendar.YEAR, y)
         set(java.util.Calendar.MONTH, 0)
         set(java.util.Calendar.DAY_OF_MONTH, 1)
+        set(java.util.Calendar.HOUR_OF_DAY, 12)
       }.timeInMillis
     }
 
-    val m16 = Member(id = "m16", fullName = "عمر 16", birthDateMillis = yearToMillis(currentYear - 16), status = MemberStatus.ACTIVE.name)
-    val m17 = Member(id = "m17", fullName = "عمر 17", birthDateMillis = yearToMillis(currentYear - 17), status = MemberStatus.ACTIVE.name)
-    val m18 = Member(id = "m18", fullName = "عمر 18", birthDateMillis = yearToMillis(currentYear - 18), status = MemberStatus.ACTIVE.name)
-    val mUnknown = Member(id = "mUnknown", fullName = "مجهول الميلاد", birthDateMillis = 0L, status = MemberStatus.ACTIVE.name)
+    val m16 = Member(id = "m16", branchId = "b1", familyId = "f1", fullName = "عمر 16", birthDateMillis = yearToMillis(currentYear - 16), status = MemberStatus.ACTIVE.name)
+    val m17 = Member(id = "m17", branchId = "b1", familyId = "f1", fullName = "عمر 17", birthDateMillis = yearToMillis(currentYear - 17), status = MemberStatus.ACTIVE.name)
+    val m18 = Member(id = "m18", branchId = "b1", familyId = "f1", fullName = "عمر 18", birthDateMillis = yearToMillis(currentYear - 18), status = MemberStatus.ACTIVE.name)
+    val mUnknown = Member(id = "mUnknown", branchId = "b1", familyId = "f1", fullName = "مجهول الميلاد", birthDateMillis = 0L, status = MemberStatus.ACTIVE.name)
 
     val members = listOf(m16, m17, m18, mUnknown)
 
+    // 1. Selecting all active auto-includes 17 and 18 ONLY; excludes 16 (minor) and unknown birth year
     val selAll = DiyahParticipantSelection(selectAllActive = true)
-    val resolved = selAll.resolveIncludedMembers(members)
-    val resolvedIds = resolved.map { it.id }
+    val resolvedAllIds = selAll.resolveIncludedMembers(members).map { it.id }
+    assertTrue("m18 should be auto-included", "m18" in resolvedAllIds)
+    assertTrue("m17 should be auto-included", "m17" in resolvedAllIds)
+    assertFalse("m16 should NOT be auto-included", "m16" in resolvedAllIds)
+    assertFalse("unknown birth year should NOT be auto-included", "mUnknown" in resolvedAllIds)
 
-    assertTrue("m18 should be included", "m18" in resolvedIds)
-    assertTrue("m17 should be included", "m17" in resolvedIds)
-    assertFalse("m16 should not be included automatically", "m16" in resolvedIds)
-    assertTrue("unknown birth date included by default", "mUnknown" in resolvedIds)
+    // 2. Selecting branch/family also auto-includes 17 & 18 ONLY, leaving 16 & unknown manual
+    val selBranch = DiyahParticipantSelection(selectedBranchIds = setOf("b1"))
+    val resolvedBranchIds = selBranch.resolveIncludedMembers(members).map { it.id }
+    assertEquals(setOf("m17", "m18"), resolvedBranchIds.toSet())
 
+    // 3. Manual inclusion of minor (16) and unknown-birth-year member works alongside selectAllActive
     val selManual = DiyahParticipantSelection(
       selectAllActive = true,
-      selectedIndividualIds = setOf("m16"),
-      manuallyExcludedIds = setOf("mUnknown"),
+      selectedIndividualIds = setOf("m16", "mUnknown"),
     )
-    val resolvedManual = selManual.resolveIncludedMembers(members).map { it.id }
-    assertTrue("m16 included manually", "m16" in resolvedManual)
-    assertFalse("unknown excluded manually", "mUnknown" in resolvedManual)
+    val resolvedManualIds = selManual.resolveIncludedMembers(members).map { it.id }
+    assertTrue("m16 included manually", "m16" in resolvedManualIds)
+    assertTrue("mUnknown included manually", "mUnknown" in resolvedManualIds)
+    assertTrue("m17 auto-included", "m17" in resolvedManualIds)
+    assertTrue("m18 auto-included", "m18" in resolvedManualIds)
+
+    // 4. Manual exclusion of an auto-included 17-year-old works
+    val selExclude17 = DiyahParticipantSelection(
+      selectAllActive = true,
+      manuallyExcludedIds = setOf("m17"),
+    )
+    assertEquals(listOf("m18"), selExclude17.resolveIncludedMembers(members).map { it.id })
   }
 }
